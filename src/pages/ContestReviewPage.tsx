@@ -1,3 +1,4 @@
+import PageTitle from '../components/HeadingHelp';
 import { useEffect, useState } from 'react';
 import { save } from '@tauri-apps/plugin-dialog';
 import { AlertTriangle, Archive, CheckCircle2, ExternalLink, FileSearch, LoaderCircle, Settings, ShieldCheck } from 'lucide-react';
@@ -59,7 +60,7 @@ export default function ContestReviewPage({ accounts, notify, onOpenSettings, em
   };
 
   return <>
-    {!embedded && <header className="topbar"><div><small lang="en">CONTEST REVIEW PACKAGE</small><h1>比赛复盘</h1><p>把比赛、提交与代码整理成统一的四文档压缩包，交给大模型后即可直接开始复盘。</p></div></header>}
+    {!embedded && <header className="topbar"><div><small lang="en">CONTEST REVIEW PACKAGE</small><PageTitle title="比赛复盘" description="把比赛、提交与代码整理成统一的四文档压缩包，交给大模型后即可直接开始复盘。" /></div></header>}
     <section className="review-builder">
       <div className="panel review-form">
         <header><div><small lang="en">STEP 1</small><h2>选择比赛</h2></div><span><ShieldCheck size={14} />凭据不会写入复盘包</span></header>
@@ -74,7 +75,7 @@ export default function ContestReviewPage({ accounts, notify, onOpenSettings, em
           <label><span>账号</span><select value={account} onChange={(event) => setAccount(event.target.value)} disabled={busy || !platformAccounts.length}><option value="">{platformAccounts.length ? '选择账号' : '请先在设置中配置账号'}</option>{platformAccounts.map((entry) => <option key={entry.account} value={entry.account}>{entry.account}</option>)}</select></label>
           <label><span>比赛 ID 或链接</span><input value={contestInput} onChange={(event) => setContestInput(event.target.value)} placeholder={isCodeforces ? '例如 2248 或比赛链接' : '例如 abc380 或比赛链接'} disabled={busy} /></label>
         </div>
-        <div className="review-credential-guide"><div><strong>复盘账号</strong><span>使用个人信息中保存的{isCodeforces ? ' API Key 和 Secret。' : ' AtCoder Cookie（可选）。'}</span></div><button type="button" onClick={onOpenSettings}><Settings size={14} />前往配置</button></div>
+        <div className="review-credential-guide"><div><strong>复盘账号</strong><span>{isCodeforces ? '可先复盘公开提交。已保存的账号凭据会自动用于获取源码。' : '使用个人信息中保存的 AtCoder Cookie（可选）。'}</span></div><button type="button" onClick={onOpenSettings}><Settings size={14} />前往配置</button></div>
         <label className="review-post-option"><input type="checkbox" disabled={busy} checked={includePostContest} onChange={(event) => setIncludePostContest(event.target.checked)} /><i /><span><strong>包含赛后补题</strong><small>与正式比赛提交分开标记，不影响比赛过程判断</small></span></label>
         <button className="primary review-check" disabled={!canCheck} onClick={() => void inspect()}>{checking ? <LoaderCircle className="spin" size={16} /> : <FileSearch size={16} />}{checking ? '正在检查比赛…' : '检查比赛'}</button>
       </div>

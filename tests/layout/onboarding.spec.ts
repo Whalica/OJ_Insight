@@ -4,14 +4,21 @@ import { installTauriMock } from './mock-tauri';
 const guide = (page: Page) => page.getByRole('dialog');
 const calls = (page: Page, command: string) => page.evaluate((command) => (window as unknown as { __TAURI_CALLS__: Array<{ command: string; args: Record<string, unknown> }> }).__TAURI_CALLS__.filter((call) => call.command === command), command);
 
+async function openGuide(page: Page) {
+  await page.getByRole('navigation').getByRole('button', { name: /^(设置|Settings)$/ }).click();
+  await page.locator('.settings-tabs').getByRole('button', { name: /^(个性化|Preferences)/ }).click();
+  await page.getByRole('button', { name: /^(重新打开向导|Reopen guide)$/ }).click();
+  await expect(guide(page)).toBeVisible();
+}
+
 async function start(page: Page) {
   await page.goto('/');
-  await expect(guide(page)).toBeVisible();
+  await openGuide(page);
   await guide(page).getByRole('button', { name: '开始设置', exact: true }).click();
 }
 
-test('fresh install saves selected accounts, syncs only on request, and completes once', async ({ page }) => {
-  await installTauriMock(page, { onboarding: true });
+test('manually opened guide saves selected accounts and syncs on request', async ({ page }) => {
+  await installTauriMock(page);
   await start(page);
   await expect(guide(page).getByRole('button', { name: '保存并继续' })).toBeDisabled();
   await guide(page).getByLabel('Codeforces · 账号 ID').fill('tourist');
@@ -34,18 +41,21 @@ test('fresh install saves selected accounts, syncs only on request, and complete
   expect(await calls(page, 'sync_platform')).toHaveLength(2);
   await page.reload();
   await expect(guide(page)).toHaveCount(0);
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('oj-insight.onboarding')!).status)).toBe('completed');
 });
 
-test('skip is remembered and the guide can be reopened from settings', async ({ page }) => {
-  await installTauriMock(page, { onboarding: true });
+test('fresh installs offer the guide only in personalization', async ({ page }) => {
+  await installTauriMock(page);
   await page.goto('/');
-  await guide(page).getByRole('button', { name: '稍后设置' }).click();
-  await page.reload();
+  await expect(page.locator('.main')).toBeVisible();
   await expect(guide(page)).toHaveCount(0);
   await page.getByRole('navigation').getByRole('button', { name: '设置', exact: true }).click();
-  await page.getByRole('button', { name: '重新打开向导' }).click();
-  await expect(guide(page)).toBeVisible();
+  await expect(page.getByRole('button', { name: '重新打开向导' })).toHaveCount(0);
+  await page.getByRole('button', { name: '账号设置', exact: true }).click();
+  await expect(page.getByRole('button', { name: '重新打开向导' })).toHaveCount(0);
+  await openGuide(page);
+  await guide(page).getByRole('button', { name: '稍后设置' }).click();
+  await expect(guide(page)).toHaveCount(0);
+  await openGuide(page);
   await guide(page).getByRole('button', { name: '开始设置' }).click();
   await guide(page).getByRole('button', { name: '稍后连接' }).click();
   await guide(page).getByRole('button', { name: /^题单/ }).click();
@@ -54,7 +64,7 @@ test('skip is remembered and the guide can be reopened from settings', async ({ 
 });
 
 test('choosing sync later does not start a background sync when the guide closes', async ({ page }) => {
-  await installTauriMock(page, { onboarding: true });
+  await installTauriMock(page);
   await start(page);
   await guide(page).getByLabel('Codeforces · 账号 ID').fill('tourist');
   await guide(page).getByRole('button', { name: '保存并继续' }).click();
@@ -67,25 +77,23 @@ test('choosing sync later does not start a background sync when the guide closes
 
 test('upgrading users are not interrupted and replay preserves all existing credentials', async ({ page }) => {
   const accounts = [{ platform: 'qoj' as const, account: 'alice', secret: 'session=private-test-cookie' }, { platform: 'codeforces' as const, account: 'alice', secret: '{"apiKey":"key","apiSecret":"secret"}' }];
-  await installTauriMock(page, { onboarding: true, accounts });
+  await installTauriMock(page, { accounts });
+  await page.addInitScript(() => localStorage.setItem('oj-insight.onboarding', JSON.stringify({ status: 'active', step: 2 })));
   await page.goto('/');
   await expect(page.locator('.main')).toBeVisible();
   await page.getByRole('navigation').getByRole('button', { name: '设置', exact: true }).click();
   await expect(guide(page)).toHaveCount(0);
-  await page.getByRole('button', { name: '重新打开向导' }).click();
+  await openGuide(page);
   await guide(page).getByRole('button', { name: '开始设置' }).click();
   await guide(page).getByRole('button', { name: 'AtCoder', exact: true }).click();
   await guide(page).getByLabel('AtCoder · 账号 ID').fill('bob');
   await guide(page).getByRole('button', { name: '保存并继续' }).click();
   await expect(guide(page).getByRole('heading', { name: '把已有训练记录带进来' })).toBeVisible();
   expect((await calls(page, 'save_all_accounts'))[0].args.accounts).toEqual([...accounts, { platform: 'atcoder', account: 'bob', secret: '' }]);
-  const state = await page.evaluate(() => localStorage.getItem('oj-insight.onboarding'));
-  expect(state).not.toContain('cookie');
-  expect(state).not.toContain('apiSecret');
 });
 
 test('save errors keep inputs and allow retry without advancing', async ({ page }) => {
-  await installTauriMock(page, { onboarding: true });
+  await installTauriMock(page);
   await start(page);
   await guide(page).getByLabel('Codeforces · 账号 ID').fill('https://codeforces.com/profile/tourist');
   await guide(page).getByRole('button', { name: '保存并继续' }).click();
@@ -100,13 +108,18 @@ test('save errors keep inputs and allow retry without advancing', async ({ page 
   await expect(guide(page).getByRole('heading', { name: '把已有训练记录带进来' })).toBeVisible();
 });
 
-test('reload resumes the sync step and failures remain visible and retryable', async ({ page }) => {
-  await installTauriMock(page, { onboarding: true, syncErrors: { codeforces: '网络暂时不可用' }, syncDelay: 500 });
+test('leaving a saved guide closed on restart still allows sync retries', async ({ page }) => {
+  await installTauriMock(page, { syncErrors: { codeforces: '网络暂时不可用' }, syncDelay: 500 });
+  await page.addInitScript(() => localStorage.setItem('oj-insight.preferences', JSON.stringify({ autoSync: false })));
   await start(page);
   await guide(page).getByLabel('Codeforces · 账号 ID').fill('tourist');
   await guide(page).getByRole('button', { name: '保存并继续' }).click();
   await expect(guide(page).getByRole('heading', { name: '把已有训练记录带进来' })).toBeVisible();
   await page.reload();
+  await expect(guide(page)).toHaveCount(0);
+  await openGuide(page);
+  await guide(page).getByRole('button', { name: '开始设置' }).click();
+  await guide(page).getByRole('button', { name: '保存并继续' }).click();
   await expect(guide(page).getByRole('heading', { name: '把已有训练记录带进来' })).toBeVisible();
   expect(await calls(page, 'sync_platform')).toHaveLength(0);
   await guide(page).getByRole('button', { name: '开始同步' }).click();
@@ -124,7 +137,7 @@ test('reload resumes the sync step and failures remain visible and retryable', a
 });
 
 test('retrying a refresh after a successful save does not save accounts twice', async ({ page }) => {
-  await installTauriMock(page, { onboarding: true });
+  await installTauriMock(page);
   await start(page);
   await guide(page).getByLabel('Codeforces · 账号 ID').fill('tourist');
   await page.evaluate(() => { (window as unknown as { __TEST_REFRESH_FAIL__: boolean }).__TEST_REFRESH_FAIL__ = true; });
@@ -140,8 +153,9 @@ test('retrying a refresh after a successful save does not save accounts twice', 
 for (const theme of ['light', 'gray', 'dark']) {
   test(`guide fits a small window with ${theme} theme and large text`, async ({ page }) => {
     await page.setViewportSize({ width: 640, height: 560 });
-    await installTauriMock(page, { onboarding: true });
+    await installTauriMock(page);
     await page.goto('/');
+    await openGuide(page);
     await expect(guide(page)).toBeVisible();
     await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; document.documentElement.dataset.fontSize = 'xlarge'; }, theme);
     await expect(guide(page).locator('.onboarding-body > p').first()).toHaveCSS('font-size', '18px');
@@ -157,8 +171,9 @@ for (const theme of ['light', 'gray', 'dark']) {
 test.describe('English onboarding', () => {
   test.use({ locale: 'en-US' });
   test('follows the system language and keeps keyboard focus inside the modal', async ({ page }) => {
-    await installTauriMock(page, { onboarding: true });
+    await installTauriMock(page);
     await page.goto('/');
+    await openGuide(page);
     await expect(guide(page).getByRole('heading', { name: 'Your training, in one place' })).toBeVisible();
     for (let i = 0; i < 10; i++) {
       await page.keyboard.press('Tab');

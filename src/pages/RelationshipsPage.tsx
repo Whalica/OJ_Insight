@@ -1,3 +1,4 @@
+import PageTitle from '../components/HeadingHelp';
 import { AlertTriangle, BellRing, CheckCircle2, ChevronDown, ChevronUp, ExternalLink, Pencil, Plus, RefreshCw, Trash2, Users, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import PlatformIcon from '../components/PlatformIcon';
@@ -192,7 +193,7 @@ export default function RelationshipsPage({ people, events, timeZone, syncing, a
 
   return <>
     <header className="topbar relationships-head">
-      <div><small lang="en">PEOPLE TO WATCH</small><h1>关注</h1><p>关注账号，及时获取新 AC 提醒。</p></div>
+      <div><small lang="en">PEOPLE TO WATCH</small><PageTitle title="关注" description="关注账号，及时获取新 AC 提醒。" /></div>
       <div className="relationships-actions">
         <label className="relationship-auto"><span>自动检查</span><button type="button" role="switch" aria-checked={autoCheck} aria-label="自动检查关注账号" className={`switch ${autoCheck ? 'active' : ''}`} onClick={() => onAutoCheck(!autoCheck)}><i /></button></label>
         <button className="relationship-add-trigger" onClick={openAdd}><Plus size={16} />添加关注</button>

@@ -1,6 +1,5 @@
-import { useEffect, useId, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { CircleHelp } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { HeadingHelp } from './HeadingHelp';
 import { mergeKnowledgeBuckets } from '../lib/knowledge';
 import { PLATFORM_META } from '../lib/platforms';
 import type { KnowledgeBucket, Platform } from '../types';
@@ -20,45 +19,8 @@ const points = (rows: RadarRow[], value: number | ((item: RadarRow) => number)) 
   .map((item, index) => point(index, typeof value === 'function' ? value(item) : value, rows.length).join(','))
   .join(' ');
 
-function KnowledgeHelp({ label, description }: { label: string; description: string }) {
-  const [position, setPosition] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
-  const tooltipId = useId();
-  useEffect(() => {
-    if (!position) return;
-    const close = () => setPosition(null);
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
-    window.addEventListener('resize', close);
-    document.addEventListener('scroll', close, true);
-    document.addEventListener('keydown', escape);
-    return () => {
-      window.removeEventListener('resize', close);
-      document.removeEventListener('scroll', close, true);
-      document.removeEventListener('keydown', escape);
-    };
-  }, [position]);
-  const show = (button: HTMLButtonElement) => {
-    const rect = button.getBoundingClientRect();
-    const width = Math.min(380, window.innerWidth - 24);
-    const above = rect.bottom + 180 > window.innerHeight && rect.top > 180;
-    setPosition({
-      left: Math.max(12, Math.min(rect.left, window.innerWidth - width - 12)),
-      top: above ? undefined : rect.bottom + 8,
-      bottom: above ? window.innerHeight - rect.top + 8 : undefined,
-    });
-  };
-  return <>
-    <button type="button" className="knowledge-help-button" aria-label="能力画像说明" aria-describedby={position ? tooltipId : undefined}
-      onMouseEnter={(event) => show(event.currentTarget)} onMouseLeave={() => setPosition(null)}
-      onFocus={(event) => show(event.currentTarget)} onBlur={() => setPosition(null)}
-      onClick={(event) => show(event.currentTarget)}><CircleHelp size={16} /></button>
-    {position && createPortal(<div id={tooltipId} className="knowledge-help-card" role="tooltip" style={position}>
-      <strong>{label} 能力雷达图</strong><p>{description}</p>
-    </div>, document.body)}
-  </>;
-}
-
 function KnowledgeHeader({ label, description }: { label: string; description: string }) {
-  return <div className="panel-head"><div><small lang="en" title="全部历史记录">ABILITY EVIDENCE</small><div className="knowledge-title-row"><h2>能力画像</h2><KnowledgeHelp label={label} description={description} /></div></div></div>;
+  return <div className="panel-head"><div><small lang="en" title="全部历史记录">ABILITY EVIDENCE</small><div className="knowledge-title-row"><h2>能力画像</h2><HeadingHelp label="能力画像说明" title={label + " 能力雷达图"} description={description} /></div></div></div>;
 }
 
 export default function KnowledgeRadar({ data, selectedPlatform }: { data: KnowledgeBucket[]; selectedPlatform?: Platform | null }) {

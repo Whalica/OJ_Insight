@@ -10,14 +10,13 @@ type UseSyncOptions = {
   accounts: AccountMap;
   accountsLoaded: boolean;
   autoSync: boolean;
-  suppressStartupSync?: boolean;
   loadSnapshot: (showSolvedGains?: boolean) => Promise<void>;
   loadStatuses: () => Promise<void>;
   notify: (message: string) => void;
 };
 
 export function useSync(options: UseSyncOptions) {
-  const { accounts, accountsLoaded, autoSync, suppressStartupSync, loadSnapshot, loadStatuses, notify } = options;
+  const { accounts, accountsLoaded, autoSync, loadSnapshot, loadStatuses, notify } = options;
   const [syncing, setSyncing] = useState<string | null>(null);
   const [syncTip, setSyncTip] = useState('');
   const [syncProgress, setSyncProgress] = useState<SyncProgress | null>(null);
@@ -40,8 +39,8 @@ export function useSync(options: UseSyncOptions) {
     }
   };
 
-  const syncAll = async (sourceAccounts: AccountMap = accounts, automatic = false) => {
-    const configured = PLATFORM_ORDER.filter((platform) => sourceAccounts[platform].some((entry) => entry.account.trim()));
+  const runSyncAll = async (automatic: boolean) => {
+    const configured = PLATFORM_ORDER.filter((platform) => accounts[platform].some((entry) => entry.account.trim()));
     if (!configured.length && automatic) return;
     setSyncing('all');
     chooseTip();
@@ -82,11 +81,10 @@ export function useSync(options: UseSyncOptions) {
   };
 
   useEffect(() => {
-    if (suppressStartupSync) startupSyncStarted.current = true;
     if (!accountsLoaded || !autoSync || startupSyncStarted.current) return;
     startupSyncStarted.current = true;
-    void syncAll(accounts, true);
-  }, [accountsLoaded, autoSync, suppressStartupSync]);
+    void runSyncAll(true);
+  }, [accountsLoaded, autoSync]);
 
-  return { syncing, syncTip, syncProgress, syncOne, syncAll };
+  return { syncing, syncTip, syncProgress, syncOne, syncAll: () => runSyncAll(false) };
 }

@@ -17,7 +17,7 @@ interface Props {
   progress: { done: number; total: number; partial: number; failed: number } | null;
   onSaved: () => Promise<unknown>;
   onSync: () => Promise<void>;
-  onFinish: (skipped?: boolean, page?: Page) => void;
+  onFinish: (page?: Page) => void;
 }
 
 const steps = ['欢迎使用', '连接账号', '首次同步', '开始探索'];
@@ -99,7 +99,7 @@ export default function OnboardingWizard({ step, onStep, accounts, statuses, syn
     finally { lock.current = false; setBusy(false); }
   };
 
-  return <dialog ref={dialog} className="onboarding-dialog" aria-labelledby="onboarding-title" aria-describedby="onboarding-description" onCancel={(event) => { event.preventDefault(); if (!working) onFinish(true); }} onKeyDown={(event) => {
+  return <dialog ref={dialog} className="onboarding-dialog" aria-labelledby="onboarding-title" aria-describedby="onboarding-description" onCancel={(event) => { event.preventDefault(); if (!working) onFinish(); }} onKeyDown={(event) => {
     if (event.key !== 'Tab') return;
     const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), a[href], select:not([disabled])')).filter((element) => element.getClientRects().length);
     const first = controls[0]; const last = controls[controls.length - 1];
@@ -109,7 +109,7 @@ export default function OnboardingWizard({ step, onStep, accounts, statuses, syn
       event.preventDefault(); (event.shiftKey ? last : first).focus();
     }
   }}>
-    <div className="onboarding-header"><span><Sparkles size={16} /> OJ Insight</span><button className="onboarding-close" aria-label={t('跳过向导')} disabled={working} onClick={() => onFinish(true)}><X size={18} /></button></div>
+    <div className="onboarding-header"><span><Sparkles size={16} /> OJ Insight</span><button className="onboarding-close" aria-label={t('跳过向导')} disabled={working} onClick={() => onFinish()}><X size={18} /></button></div>
     <ol className="onboarding-steps" aria-label={t('用户向导进度')}>{steps.map((label, index) => <li key={label} className={index === step ? 'current' : index < step ? 'done' : ''} aria-current={index === step ? 'step' : undefined}><span>{index < step ? <Check size={13} /> : index + 1}</span>{t(label)}</li>)}</ol>
     <div className="onboarding-body">
       <small className="onboarding-eyebrow">{t('第 {step} 步，共 4 步', { step: step + 1 })}</small>
@@ -148,14 +148,14 @@ export default function OnboardingWizard({ step, onStep, accounts, statuses, syn
           ['overview', BarChart3, '总览', '切换平台和时间范围；点击活动砖查看当天记录。'],
           ['problem-sets', BookOpen, '题单', '从推荐题单收藏本地副本，或创建自己的训练题单。'],
           ['export', Download, '导出', '把活动热力图导出为 PNG 或 SVG。'],
-        ] as const).map(([page, Icon, title, description]) => <button key={page} onClick={() => onFinish(false, page)}><Icon size={22} /><div><strong>{t(title)}</strong><span>{t(description)}</span></div><ArrowRight size={18} /></button>)}
+        ] as const).map(([page, Icon, title, description]) => <button key={page} onClick={() => onFinish(page)}><Icon size={22} /><div><strong>{t(title)}</strong><span>{t(description)}</span></div><ArrowRight size={18} /></button>)}
       </div>}
       {error && <p className="onboarding-error" role="alert">{error}</p>}
     </div>
-    <footer className="onboarding-footer"><button className="onboarding-secondary" disabled={working} onClick={() => step ? onStep(step === 3 && !configured.length ? 1 : step - 1) : onFinish(true)}>{step ? <ChevronLeft size={16} /> : null}{t(step ? '上一步' : '稍后设置')}</button><div>
+    <footer className="onboarding-footer"><button className="onboarding-secondary" disabled={working} onClick={() => step ? onStep(step === 3 && !configured.length ? 1 : step - 1) : onFinish()}>{step ? <ChevronLeft size={16} /> : null}{t(step ? '上一步' : '稍后设置')}</button><div>
       {step === 1 && <button className="onboarding-secondary" disabled={working} onClick={() => onStep(3)}>{t('稍后连接')}</button>}
       {step === 2 && <button className="onboarding-secondary" disabled={working} onClick={() => syncSucceeded ? void sync() : onStep(3)}>{t(syncSucceeded ? '重新同步' : attempted ? '继续探索' : '稍后同步')}</button>}
-      <button className="primary" disabled={working || step === 1 && !pendingRefresh && !existing.length && !hasDraft || step === 2 && !configured.length} onClick={() => step === 0 ? onStep(1) : step === 1 ? void save() : step === 2 ? syncSucceeded ? onStep(3) : void sync() : onFinish(false, 'overview')}>
+      <button className="primary" disabled={working || step === 1 && !pendingRefresh && !existing.length && !hasDraft || step === 2 && !configured.length} onClick={() => step === 0 ? onStep(1) : step === 1 ? void save() : step === 2 ? syncSucceeded ? onStep(3) : void sync() : onFinish('overview')}>
         {working ? <RefreshCw className="spin" size={16} /> : step === 2 && !syncSucceeded ? <RefreshCw size={16} /> : <ArrowRight size={16} />}{t(working ? '处理中…' : step === 0 ? '开始设置' : step === 1 ? '保存并继续' : step === 2 ? syncSucceeded ? '继续探索' : attempted ? '重新同步' : '开始同步' : '进入总览')}
       </button>
     </div></footer>
