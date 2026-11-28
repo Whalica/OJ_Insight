@@ -1,3 +1,4 @@
+import PageTitle from '../components/HeadingHelp';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Filter, Github, KeyRound, RefreshCw, Search, X } from 'lucide-react';
@@ -194,7 +195,7 @@ export default function XcpcTrackerPage({ syncing, onSync, onOpenSettings, notif
 
   return <>
     <header className="topbar xcpc-topbar">
-      <div><small lang="en">ICPC / CCPC · CONTEST TRACKER</small><h1 lang="en">ICPC / CCPC Tracker</h1><p>浏览 ICPC、CCPC 与省赛题集，追踪 QOJ 补题进度。</p><button className="xcpc-action xcpc-tag-source" title="题目标签数据整理自 xcpcrating，点击打开 GitHub 仓库" onClick={() => void api.openExternal('https://github.com/Hei-MaoM/xcpcrating')}><Github size={13} />ICPC/CCPC 题目标签来源：xcpcrating</button></div>
+      <div><small lang="en">ICPC / CCPC · CONTEST TRACKER</small><PageTitle title="ICPC / CCPC Tracker" description="浏览 ICPC、CCPC 与省赛题集，追踪 QOJ 补题进度。" lang="en" /><button className="xcpc-action xcpc-tag-source" title="题目标签数据整理自 xcpcrating，点击打开 GitHub 仓库" onClick={() => void api.openExternal('https://github.com/Hei-MaoM/xcpcrating')}><Github size={13} />ICPC/CCPC 题目标签来源：xcpcrating</button></div>
       <div className="xcpc-top-actions">
         <button className="xcpc-action credential-help" onClick={onOpenSettings}><KeyRound size={13} />配置 QOJ Cookie</button>
         <button className="xcpc-action" disabled={catalogLoading} onClick={() => void updateCatalog()}><RefreshCw className={catalogLoading ? 'spin' : ''} size={13} />{catalogLoading ? '更新赛事数据中' : '更新赛事数据'}</button>

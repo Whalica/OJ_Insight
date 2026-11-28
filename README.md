@@ -14,9 +14,7 @@ Current version: **v0.10.6** · Windows, macOS, and Linux.
 
 ## Getting started
 
-A fresh installation opens a four-step guide: discover the app, connect judge accounts, choose your first sync, and explore. Enter the account ID from your profile; optional cookies can be added later. Connect multiple judges in the guide and add more accounts for each judge in Settings.
-
-Sync starts when you request it. You can connect or sync later, and failed syncs show per-judge results with a retry option. Completing or skipping the guide stops automatic prompts. Unfinished steps resume after restarting; unsaved account inputs are not retained. Reopen it from **Settings → Getting started guide → Reopen guide**. Existing accounts and credentials are kept, and upgrades do not interrupt established users.
+Open the four-step guide from **Settings → Preferences → Reopen guide**. It walks through connecting judge accounts, syncing records, and finding training tools. You can skip account setup or syncing, and retry any failed sync in the guide.
 
 ## See your progress across judges
 

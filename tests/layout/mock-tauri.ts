@@ -18,7 +18,6 @@ const EMPTY_SNAPSHOT: Snapshot = {
 };
 
 interface TauriFixtures {
-  onboarding?: boolean;
   syncErrors?: Record<string, string>;
   syncDelay?: number;
   snapshot?: Snapshot;
@@ -32,8 +31,7 @@ interface TauriFixtures {
 }
 
 export async function installTauriMock(page: Page, fixtures: TauriFixtures = {}) {
-  await page.addInitScript(({ snapshot, afterSyncSnapshot, accounts, contests, contestReview, watchedPeople, watchedEvents, watchedAvatars, onboarding, syncErrors, syncDelay }) => {
-    if (!onboarding && !localStorage.getItem('oj-insight.onboarding')) localStorage.setItem('oj-insight.onboarding', JSON.stringify({ status: 'completed', step: 0 }));
+  await page.addInitScript(({ snapshot, afterSyncSnapshot, accounts, contests, contestReview, watchedPeople, watchedEvents, watchedAvatars, syncErrors, syncDelay }) => {
     let currentAccounts = JSON.parse(localStorage.getItem('__test_accounts__') || 'null') || accounts;
     const syncStatuses: Array<Record<string, unknown>> = [];
     const calls: Array<{ command: string; args: Record<string, unknown> }> = [];
@@ -153,7 +151,6 @@ export async function installTauriMock(page: Page, fixtures: TauriFixtures = {})
     snapshot: fixtures.snapshot || EMPTY_SNAPSHOT,
     afterSyncSnapshot: fixtures.afterSyncSnapshot,
     accounts: fixtures.accounts || [],
-    onboarding: fixtures.onboarding || false,
     syncErrors: fixtures.syncErrors || {},
     syncDelay: fixtures.syncDelay || 0,
     contests: fixtures.contests || [],

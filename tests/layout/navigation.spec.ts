@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { installTauriMock } from './mock-tauri';
 
-async function openApp(page: Page, collapsed = false) {
+async function openApp(page: Page, collapsed = false, fixtures?: Parameters<typeof installTauriMock>[1]) {
   await page.setViewportSize({ width: 1024, height: 680 });
   await page.addInitScript((collapsed) => {
     localStorage.setItem('oj-insight.preferences', JSON.stringify({
@@ -11,7 +11,7 @@ async function openApp(page: Page, collapsed = false) {
     localStorage.setItem('oj-insight.sidebar-collapsed', String(collapsed));
     localStorage.setItem('oj-insight.relationship-auto-check', 'false');
   }, collapsed);
-  await installTauriMock(page);
+  await installTauriMock(page, fixtures);
   await page.goto('/');
 }
 
@@ -49,14 +49,27 @@ for (const collapsed of [false, true]) {
 }
 
 test('settings data sources tab only shows source controls at the top', async ({ page }) => {
-  await openApp(page);
+  await openApp(page, false, { accounts: [{ platform: 'codeforces', account: 'layout-test', secret: '' }] });
   await page.getByRole('navigation').getByRole('button', { name: '设置', exact: true }).click();
   const tabs = page.locator('.settings-tabs');
   await expect(tabs.getByRole('button').first()).toHaveText('数据源');
   await expect(page.locator('.source-list')).toBeVisible();
   await expect(page.locator('.account-panel')).toHaveCount(0);
-  await expect(page.locator('.settings-head').getByRole('button', { name: '同步全部', exact: true })).toBeVisible();
-  await expect(page.locator('.data-tab-head').getByRole('button')).toHaveCount(0);
+  const header = page.locator('.settings-head');
+  const sync = header.getByRole('button', { name: '同步全部', exact: true });
+  const help = header.getByRole('button', { name: '设置 · 使用说明' });
+  await expect(header.locator('p')).toHaveCount(0);
+  await help.hover();
+  await expect(page.getByRole('tooltip')).toContainText('同步最新记录');
+  await page.mouse.move(900, 50);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await help.focus();
+  await expect(page.getByRole('tooltip')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await sync.click();
+  await expect(page.locator('.source-list').getByText('同步成功', { exact: true })).toBeVisible();
+  await expect(sync).toBeEnabled();
   await tabs.getByRole('button', { name: '个性化', exact: true }).click();
   await expect(page.locator('.preferences-panel')).toBeVisible();
   await expect(page.locator('.source-list')).toHaveCount(0);
@@ -65,7 +78,6 @@ test('settings data sources tab only shows source controls at the top', async ({
   await expect(page.locator('.source-list > article')).toHaveCount(6);
   await expect(page.locator('.preferences-panel')).toHaveCount(0);
   await expect(page.locator('.account-panel')).toHaveCount(0);
-  expect((await page.locator('.data-tab-head').boundingBox())!.y).toBeLessThan(300);
   await tabs.getByRole('button', { name: '账号设置', exact: true }).click();
   await expect(page.locator('.account-panel')).toBeVisible();
   await expect(page.getByText('怎么填写？', { exact: true })).toHaveCount(0);

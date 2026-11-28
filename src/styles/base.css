@@ -55,9 +55,8 @@ button, input, select { font: inherit; } button { color: inherit; } a { color: i
 .settings-head { flex-wrap: wrap; }
 .settings-head>.primary { flex: 0 0 auto; margin-left: auto; }
 /* The 数据源 tab inside 设置 carries its own intro row because the page header belongs to 设置. */
-.data-tab-head { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin: 2px 0 12px; }
-.data-tab-head p { margin: 0; color: var(--muted); font-size: var(--font-small); max-width: 760px; }
 /* Embedded pages render their own section heading under the hub title. */
+.page-title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .review-embedded-head { margin-bottom: 4px; }
 @keyframes nav-flyout-in { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
 .main { min-width: 0; padding: 34px 40px 56px; max-width: 1500px; width: 100%; margin: 0 auto; }

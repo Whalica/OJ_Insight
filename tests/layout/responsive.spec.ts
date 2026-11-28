@@ -371,6 +371,32 @@ test('contest review uses one compact workflow and reports the fixed package str
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test('Codeforces review uses the selected account without requesting credentials on the page', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('oj-insight.preferences', JSON.stringify({ autoSync: false, autoCheckUpdates: false, startupPage: 'last' }));
+    localStorage.setItem('oj-insight.last-page', 'contest-review');
+  });
+  await installTauriMock(page, {
+    accounts: [{ platform: 'codeforces', account: 'review-test', secret: '{"apiKey":"demo-key","apiSecret":"demo-secret"}' }],
+    contestReview: {
+      platform: 'codeforces', contestId: '2248', contestName: 'Codeforces review fixture', contestUrl: 'https://codeforces.com/contest/2248',
+      account: 'review-test', startEpoch: 1_790_000_000, durationSeconds: 7_200, problemCount: 6, submissionCount: 9,
+      codeAvailable: true, completeness: 'complete', notes: [],
+    },
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: '正式比赛复盘', exact: true }).click();
+  await page.getByRole('group', { name: 'OJ' }).getByRole('button', { name: 'Codeforces' }).click();
+  await expect(page.getByRole('combobox', { name: '账号' })).toHaveValue('review-test');
+  await expect(page.locator('.review-form input[type="password"]')).toHaveCount(0);
+  await page.getByPlaceholder('例如 2248 或比赛链接').fill('2248');
+  await page.getByRole('button', { name: '检查比赛', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Codeforces review fixture' })).toBeVisible();
+  const args = await page.evaluate(() => (window as unknown as { __TAURI_CALLS__: Array<{ command: string; args: unknown }> })
+    .__TAURI_CALLS__.find(({ command }) => command === 'inspect_contest_review')?.args);
+  expect(args).toEqual({ platform: 'codeforces', account: 'review-test', contestInput: '2248', includePostContest: false });
+});
+
 test('knowledge radar labels keep their own positions and do not collapse into a corner', async ({ page }) => {
   await openPage(page, 'overview');
   const tabs = page.locator('.knowledge-tabs');

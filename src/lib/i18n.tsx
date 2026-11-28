@@ -152,6 +152,8 @@ const english: Record<string, string> = {
   '国际站用户名；中国站写 cn:用户名': 'Global username; use cn:username for China',
   '可选：Codeforces API Key / Secret': 'Optional: Codeforces API Key / Secret',
   '可选：AtCoder Cookie（复盘）': 'Optional: AtCoder Cookie for contest reviews',
+  '使用说明': 'Help',
+  '日常使用「同步最新记录」。数据缺失或升级后显示异常时，用「重新同步全部」。同步失败时会保留旧记录。': 'Use Sync latest for routine updates. Use Resync all when records are missing or look wrong after an upgrade. A failed sync keeps your saved records.',
   '可选：牛客网页 Cookie（用于同步每日一题打卡记录）': 'Optional: NowCoder cookie for daily challenge history',
   '完整 Cookie：cookie_name=cookie_value（多个用分号分隔）': 'Full Cookie: cookie_name=cookie_value (separate multiple cookies with semicolons)',
   '平台': 'Platforms', '综合总览': 'Overview',

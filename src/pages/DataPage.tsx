@@ -1,4 +1,5 @@
 import PlatformIcon from '../components/PlatformIcon';
+import PageTitle from '../components/HeadingHelp';
 import { AlertTriangle, Check, RefreshCw, Trash2 } from 'lucide-react';
 import { api } from '../services/api';
 import { formatDateTime } from '../lib/date';
@@ -17,6 +18,8 @@ interface Props {
   embedded?: boolean;
 }
 
+export const DATA_SYNC_HELP = '日常使用「同步最新记录」。数据缺失或升级后显示异常时，用「重新同步全部」。同步失败时会保留旧记录。';
+
 function syncStatusLabel(status?: string) {
   return ({ idle: '未同步', syncing: '同步中', ok: '同步成功', warning: '部分成功', error: '同步失败', auth_required: '需要重新登录' } as Record<string, string>)[status || 'idle'] || status || '未同步';
 }
@@ -33,8 +36,7 @@ export default function DataPage({ statuses, syncing, timeZone, onSync, onSyncAl
   };
 
   return <>
-    {!embedded && <header className="topbar"><div><small lang="en">SYNC & LOCAL DATA</small><h1>同步与数据</h1><p>“同步最新记录”适合日常使用；数据缺失或升级后显示异常时，再用“重新同步全部记录”。失败不会删除旧记录。</p></div><button className="primary" onClick={() => onSyncAll()} disabled={!!syncing}><RefreshCw size={16} className={syncing ? 'spin' : ''} />同步全部</button></header>}
-    {embedded && <div className="data-tab-head"><p>“同步最新记录”适合日常使用；数据缺失或升级后显示异常时，再用“重新同步全部记录”。失败不会删除旧记录。</p></div>}
+    {!embedded && <header className="topbar"><div><small lang="en">SYNC & LOCAL DATA</small><PageTitle title="同步与数据" description={DATA_SYNC_HELP} /></div><button className="primary" onClick={() => onSyncAll()} disabled={!!syncing}><RefreshCw size={16} className={syncing ? 'spin' : ''} />同步全部</button></header>}
     <section className="panel source-list">{PLATFORM_ORDER.map((platform) => {
       const status = by.get(platform);
       const needsAttention = status?.status === 'warning' || status?.status === 'error' || status?.status === 'auth_required';

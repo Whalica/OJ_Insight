@@ -1,3 +1,4 @@
+import PageTitle from '../components/HeadingHelp';
 import { ExternalLink, RefreshCw, UserRound } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../services/api';
@@ -42,10 +43,9 @@ export default function ExternalTrackerPage({ tracker, accounts }: { tracker: Ex
           : account ? `已读取设置中的账号 ${account}。` : '尚未在 OJ Insight 设置账号，也可以直接在下方网页中填写。';
   return <section className="embedded-tracker-page">
     <header className="embedded-tracker-head">
-      <div className="embedded-tracker-title"><div><h1>{meta.name}</h1><small>第三方进度页 · 已嵌入 OJ Insight</small></div></div>
+      <div className="embedded-tracker-title"><PageTitle title={meta.name} description={'此处嵌入第三方进度页。' + note} /></div>
       <div className="embedded-tracker-actions">{account && <span className="embedded-account"><UserRound size={14} />{account}</span>}<button onClick={() => setReloadKey((value) => value + 1)}><RefreshCw size={14} />刷新</button><button onClick={() => void api.openExternal(meta.url)}><ExternalLink size={14} />浏览器打开</button></div>
     </header>
-    <div className="embedded-tracker-note">{note}</div>
     <div className="embedded-tracker-frame"><iframe key={`${frameUrl}-${reloadKey}`} src={frameUrl} title={meta.name} /></div>
   </section>;
 }
