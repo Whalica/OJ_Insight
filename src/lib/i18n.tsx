@@ -14,13 +14,46 @@ export function currentLocale(): Locale {
     const saved = localStorage.getItem('oj-insight.preferences');
     if (!saved) return resolveLocale('system');
     const preference = (JSON.parse(saved) as { language?: LanguagePreference }).language;
-    return resolveLocale(preference === 'system' || preference === 'en-US' || preference === 'zh-CN' ? preference : 'zh-CN');
+    return resolveLocale(preference === 'en-US' || preference === 'zh-CN' ? preference : 'system');
   } catch {
     return 'zh-CN';
   }
 }
 
 const english: Record<string, string> = {
+  '按时间切换': 'Schedule by time',
+  '定时主题使用设备本地时间。06:00–08:00 和 18:00–20:00 为灰色，08:00–18:00 为亮色，其余时间为暗色。': 'Uses device time. Gray: 06:00–08:00 and 18:00–20:00. Light: 08:00–18:00. Dark at all other times.',
+  '语言': 'Language', '题目名称、OJ 标签和笔记保留原文。': 'Problem titles, judge tags and notes stay in their original language.',
+  '关于 OJ Insight': 'About OJ Insight', '整合多 OJ 的训练记录。': 'Track practice across online judges.',
+  '版本 {version}': 'Version {version}', '发现新版本 · v{version}': 'Update available · v{version}',
+  '当前已是最新版本': 'You’re up to date', '正在安装': 'Installing', '下载进度 {progress}%': 'Downloading · {progress}%',
+  '下载中': 'Downloading', '同步完成后更新': 'Update after sync', '正在检查': 'Checking', '检查更新': 'Check for updates',
+  '手动下载': 'Download manually', '立即更新': 'Update now', '取消下载': 'Cancel download',
+  'GitHub 仓库': 'GitHub repository', 'Issue 反馈': 'Report an issue', '检查更新失败': 'Could not check for updates',
+  '备份本机数据库': 'Back up the local database', 'OJ Insight 数据库备份': 'OJ Insight database backup',
+  '数据库备份已完成并通过完整性检查': 'Database backup saved and verified',
+  '保存账号、提交、题单、比赛和训练记录的数据库快照。': 'Back up accounts, submissions, problem sets, contests and training records.',
+  '备份包含 Cookie 等凭据，请勿公开上传。': 'The backup contains credentials such as cookies. Do not publish it.',
+  '完整迁移：退出应用后复制整个 OJ Insight 目录。': 'To move everything, close OJ Insight and copy its entire data directory.',
+  '恢复数据库：退出应用，备份原 data 文件夹，再从 ZIP 解出 data/oj-insight.sqlite3。': 'To restore, close the app, back up the existing data folder, then extract data/oj-insight.sqlite3 from the ZIP.',
+  '备份中…': 'Backing up…', '创建数据库备份': 'Create database backup', '打开备份位置': 'Open backup folder',
+  '本机数据目录': 'Local data directory', '打开数据目录': 'Open data folder',
+  '全部历史记录': 'All historical records', '生涯累计': 'All-time totals', '该时间范围内': 'Selected range',
+  '各 OJ 训练概况': 'Practice by judge', '难度足迹': 'Daily peak difficulty', '难度分布': 'Difficulty distribution',
+  '全部 OJ 活动砖': 'Activity across judges', '{platform} 活动砖': '{platform} activity',
+  '每日一题难度': 'Daily problem difficulty', 'Tracker 题目 Rating': 'Tracker problem rating',
+  '今日题目与比赛': 'Today’s problems and contests', '题库进度结构': 'Progress by difficulty',
+  '同步与数据': 'Sync and data',
+  '浏览经审核的社区题单，预览后保存为可编辑的本地副本。': 'Preview reviewed community sets and save an editable local copy.',
+  '把比赛、提交与代码整理成统一的四文档压缩包，交给大模型后即可直接开始复盘。': 'Bundle the contest, submissions and code for review.',
+  '管理比赛配置和历史场次。从题单创建、手动组题，或导入 AI 生成的 JSON。比赛可以多次加入参赛区。': 'Create contests from problem sets, select problems manually or import JSON. Run each contest as many times as needed.',
+  '活动砖、难度分布、能力画像与生涯总图均可保存或直接复制。': 'Save or copy activity, difficulty, skills and all-time charts.',
+  '按用途整理题目、题单、博客等链接。收藏只保存入口和你的备注，不复制原内容。': 'Organize links and notes for problems, sets and articles. The original content stays at its source.',
+  '查看、整理和分享跨 OJ 题单。点击题单进入详情，编辑和导出使用卡片右侧操作。': 'Browse and share cross-judge problem sets. Open a set for details or use its card actions to edit and export.',
+  '关注账号，及时获取新 AC 提醒。': 'Follow accounts for new accepted-submission alerts.',
+  '准备、倒计时、比赛计时、暂停与赛中笔记都在这里。提交仍在原 OJ 完成。': 'Schedule and time virtual contests, take notes and submit on the original judge.',
+  '浏览 ICPC、CCPC 与省赛题集，追踪 QOJ 补题进度。': 'Browse ICPC, CCPC and provincial contests and track upsolving on QOJ.',
+
   '总览': 'Overview', '训练中心': 'Training Center', '题单': 'Problem Sets', '推荐题单': 'Community Sets',
   '模拟赛': 'Mock Contests', '参赛区': 'Virtual Contests', '个性化组题': 'Personalized Training',
   '解题手记': 'Solve Journal', '做题小助手': 'Study Assistant', '赛后分析': 'Contest Review',

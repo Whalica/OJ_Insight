@@ -54,7 +54,7 @@ export default function PageTitle({ title, description, lang, level = 'h1' }: {
   const Heading = level;
   const { t } = useI18n();
   return <div className="page-title-row">
-    <Heading lang={lang}>{title}</Heading>
-    <HeadingHelp label={title + ' · ' + t('使用说明')} description={description} />
+    <Heading lang={lang}>{t(title)}</Heading>
+    <HeadingHelp label={t(title) + ' · ' + t('使用说明')} description={t(description)} />
   </div>;
 }

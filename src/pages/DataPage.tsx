@@ -36,7 +36,7 @@ export default function DataPage({ statuses, syncing, timeZone, onSync, onSyncAl
   };
 
   return <>
-    {!embedded && <header className="topbar"><div><small lang="en">SYNC & LOCAL DATA</small><PageTitle title="同步与数据" description={DATA_SYNC_HELP} /></div><button className="primary" onClick={() => onSyncAll()} disabled={!!syncing}><RefreshCw size={16} className={syncing ? 'spin' : ''} />同步全部</button></header>}
+    {!embedded && <header className="topbar"><div><PageTitle title="同步与数据" description={DATA_SYNC_HELP} /></div><button className="primary" onClick={() => onSyncAll()} disabled={!!syncing}><RefreshCw size={16} className={syncing ? 'spin' : ''} />同步全部</button></header>}
     <section className="panel source-list">{PLATFORM_ORDER.map((platform) => {
       const status = by.get(platform);
       const needsAttention = status?.status === 'warning' || status?.status === 'error' || status?.status === 'auth_required';

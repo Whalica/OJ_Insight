@@ -60,7 +60,7 @@ export default function ContestReviewPage({ accounts, notify, onOpenSettings, em
   };
 
   return <>
-    {!embedded && <header className="topbar"><div><small lang="en">CONTEST REVIEW PACKAGE</small><PageTitle title="比赛复盘" description="把比赛、提交与代码整理成统一的四文档压缩包，交给大模型后即可直接开始复盘。" /></div></header>}
+    {!embedded && <header className="topbar"><div><PageTitle title="比赛复盘" description="把比赛、提交与代码整理成统一的四文档压缩包，交给大模型后即可直接开始复盘。" /></div></header>}
     <section className="review-builder">
       <div className="panel review-form">
         <header><div><small lang="en">STEP 1</small><h2>选择比赛</h2></div><span><ShieldCheck size={14} />凭据不会写入复盘包</span></header>

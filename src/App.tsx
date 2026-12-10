@@ -26,7 +26,7 @@ import { initialTimeZone, millisecondsUntilNextDay, today } from './lib/date';
 import type { Page } from './lib/navigation';
 import { PLATFORM_ORDER } from './lib/platforms';
 import { initialMetric, initialScope, recentHalfYearRange, scopeRange, type TimeScope } from './lib/ui';
-import { applyPreferences, loadPreferences, savePreferences, type Preferences } from './lib/preferences';
+import { loadPreferences, savePreferences, watchPreferences, type Preferences } from './lib/preferences';
 import { LocaleProvider, resolveLocale } from './lib/i18n';
 import { useAccounts } from './hooks/useAccounts';
 import { useFollowing } from './hooks/useFollowing';
@@ -149,13 +149,7 @@ export default function App() {
     schedule(); return () => window.clearTimeout(timer);
   }, [timeZone]);
 
-  useEffect(() => {
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const apply = () => applyPreferences(preferences, media.matches);
-    apply();
-    media.addEventListener('change', apply);
-    return () => media.removeEventListener('change', apply);
-  }, [preferences]);
+  useEffect(() => watchPreferences(preferences), [preferences]);
 
   const xcpcKnowledgeLoaded = useRef(false);
   useEffect(() => {

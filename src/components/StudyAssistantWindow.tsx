@@ -1,25 +1,17 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { applyPreferences, loadPreferences } from '../lib/preferences';
+import { loadPreferences, watchPreferences } from '../lib/preferences';
 import { LocaleProvider, resolveLocale } from '../lib/i18n';
 import StudyAssistant from './StudyAssistant';
 
 export default function StudyAssistantWindow() {
   const [expanded, setExpanded] = useState(false);
-  const [language, setLanguage] = useState(() => loadPreferences().language);
-  useEffect(() => {
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const apply = () => applyPreferences(loadPreferences(), media.matches);
-    apply();
-    media.addEventListener('change', apply);
-    return () => media.removeEventListener('change', apply);
-  }, []);
+  const [preferences, setPreferences] = useState(loadPreferences);
+  useEffect(() => watchPreferences(preferences), [preferences]);
   useEffect(() => {
     const update = (event: StorageEvent) => {
       if (event.key === 'oj-insight.preferences') {
-        const preferences = loadPreferences();
-        setLanguage(preferences.language);
-        applyPreferences(preferences, window.matchMedia('(prefers-color-scheme: dark)').matches);
+        setPreferences(loadPreferences());
       }
     };
     window.addEventListener('storage', update);
@@ -41,5 +33,5 @@ export default function StudyAssistantWindow() {
     localStorage.setItem('oj-insight.study-assistant.visible', 'false');
     void invoke('close_study_assistant');
   };
-  return <LocaleProvider locale={resolveLocale(language)}><StudyAssistant visible expanded={expanded} detached onExpand={changeExpanded} onClose={close} /></LocaleProvider>;
+  return <LocaleProvider locale={resolveLocale(preferences.language)}><StudyAssistant visible expanded={expanded} detached onExpand={changeExpanded} onClose={close} /></LocaleProvider>;
 }
