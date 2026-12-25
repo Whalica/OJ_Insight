@@ -593,6 +593,13 @@ pub fn apply_qoj_problem_ratings(
     conn: &Connection,
     contests: &[XcpcContest],
 ) -> Result<usize, String> {
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let mut update = tx.prepare(
+        "UPDATE submissions SET difficulty=COALESCE(?1,difficulty),
+            tags=CASE WHEN ?2='[]' THEN tags ELSE ?2 END
+         WHERE platform='qoj' AND problem_key=?3 AND (
+            (?1 IS NOT NULL AND difficulty IS NOT ?1) OR (?2<>'[]' AND tags IS NOT ?2))",
+    ).map_err(|e| e.to_string())?;
     let mut updated = 0;
     for problem in contests.iter().flat_map(|contest| &contest.problems) {
         let label = match problem.tier.as_deref() {
@@ -610,11 +617,13 @@ pub fn apply_qoj_problem_ratings(
         tags.sort();
         tags.dedup();
         let tags = serde_json::to_string(&tags).unwrap_or_else(|_| "[]".into());
-        updated += conn.execute(
-            "UPDATE submissions SET difficulty=COALESCE(?,difficulty),tags=CASE WHEN ?='[]' THEN tags ELSE ? END WHERE platform='qoj' AND problem_key=?",
-            params![label, tags, tags, problem.problem_id],
-        ).map_err(|e| e.to_string())?;
+        if label.is_some() || tags != "[]" {
+            updated += update.execute(params![label, tags, problem.problem_id])
+                .map_err(|e| e.to_string())?;
+        }
     }
+    drop(update);
+    tx.commit().map_err(|e| e.to_string())?;
     Ok(updated)
 }
 

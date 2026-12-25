@@ -4,7 +4,7 @@ pub async fn load_catalog(
     cookie: &str,
     force_refresh: bool,
 ) -> Result<Vec<XcpcContest>, String> {
-    let cached = std::fs::read_to_string(cache_path)
+    let mut cached = std::fs::read_to_string(cache_path)
         .ok()
         .and_then(|text| serde_json::from_str::<CatalogCache>(&text).ok())
         .filter(|cache| cache.version == 4 || cache.version == CATALOG_CACHE_VERSION)
@@ -31,45 +31,45 @@ pub async fn load_catalog(
         })
         .filter(|items| !items.is_empty());
     if !force_refresh {
-        if let Some(items) = cached.as_ref() {
-            let mut items = items.clone();
+        if let Some(mut items) = cached.take() {
             if !cookie.trim().is_empty() && items.iter().any(contest_needs_problem_details) {
                 if let Ok(resolved) = crate::sync::normalize_qoj_cookie(cookie) {
                     enrich_contest_problems(client, &resolved, &mut items).await;
                     save_catalog(cache_path, &items)?;
                 }
             }
+            disambiguate_short_names(&mut items);
             return Ok(items);
         }
     }
-    let resolved_cookie = if cookie.trim().is_empty() { String::new() } else { crate::sync::normalize_qoj_cookie(cookie)? };
+    let resolved_cookie = if cookie.trim().is_empty() {
+        String::new()
+    } else {
+        crate::sync::normalize_qoj_cookie(cookie)?
+    };
     let mut items = fetch_catalog(client, &resolved_cookie).await?;
     if let Some(cached) = cached {
-        let cached_by_id: HashMap<_, _> = cached
+        let mut cached_by_id: HashMap<_, _> = cached
             .into_iter()
             .map(|contest| (contest.id.clone(), contest))
             .collect();
         for contest in &mut items {
-            if let Some(previous) = cached_by_id.get(&contest.id) {
+            if let Some(previous) = cached_by_id.remove(&contest.id) {
                 if cached_problems_are_well_formed(&previous.problems) {
-                    contest.problems = previous.problems.clone();
+                    contest.problems = previous.problems;
                 }
                 if contest.board_source.is_none() {
-                    contest.board_source = previous.board_source.clone();
+                    contest.board_source = previous.board_source;
                 }
                 contest.ratings_stale = previous.ratings_stale;
-                contest.date = previous.date.clone();
+                contest.date = previous.date;
             }
         }
     }
     if !resolved_cookie.is_empty() {
         enrich_contest_problems(client, &resolved_cookie, &mut items).await;
     }
-    let json = serde_json::to_string(&CatalogCache {
-        version: CATALOG_CACHE_VERSION,
-        contests: items.clone(),
-    })
-    .map_err(|e| format!("序列化 ICPC/CCPC 目录失败：{e}"))?;
-    std::fs::write(cache_path, json).map_err(|e| format!("保存 ICPC/CCPC 目录失败：{e}"))?;
+    save_catalog(cache_path, &items)?;
+    disambiguate_short_names(&mut items);
     Ok(items)
 }

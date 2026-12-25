@@ -150,8 +150,8 @@ fn site_match_aliases(site: &str) -> Vec<String> {
 }
 
 fn extract_year(name: &str) -> String {
-    Regex::new(r"(?:19|20)\d{2}")
-        .unwrap()
+    static YEAR: OnceLock<Regex> = OnceLock::new();
+    YEAR.get_or_init(|| Regex::new(r"(?:19|20)\d{2}").unwrap())
         .find(name)
         .map(|value| value.as_str().to_string())
         .unwrap_or_else(|| "未知".into())
@@ -232,52 +232,33 @@ fn classify_site(name: &str) -> String {
     const SITES: &[(&str, &str)] = &[
         ("Northeast", "东北"),
         ("Beijing", "北京"),
-        ("北京", "北京"),
         ("Changchun", "长春"),
-        ("长春", "长春"),
         ("Chengdu", "成都"),
-        ("成都", "成都"),
         ("Chongqing", "重庆"),
-        ("重庆", "重庆"),
         ("Fujian", "福建"),
         ("Guangdong", "广东"),
         ("Guangzhou", "广州"),
-        ("广州", "广州"),
         ("Hangzhou", "杭州"),
         ("Harbin", "哈尔滨"),
-        ("哈尔滨", "哈尔滨"),
         ("Hefei", "合肥"),
         ("Hong Kong", "香港"),
         ("Jinan", "济南"),
-        ("济南", "济南"),
         ("Kunming", "昆明"),
         ("Nanchang", "南昌"),
         ("Nanjing", "南京"),
-        ("南京", "南京"),
         ("Qingdao", "青岛"),
         ("Shanghai", "上海"),
-        ("上海", "上海"),
         ("Shenyang", "沈阳"),
-        ("沈阳", "沈阳"),
         ("Wuhan", "武汉"),
-        ("武汉", "武汉"),
         ("Xi'an", "西安"),
-        ("西安", "西安"),
         ("Zhengzhou", "郑州"),
-        ("郑州", "郑州"),
         ("Zhejiang", "浙江"),
         ("Shenzhen", "深圳"),
-        ("深圳", "深圳"),
         ("Changsha", "长沙"),
-        ("长沙", "长沙"),
         ("Guilin", "桂林"),
-        ("桂林", "桂林"),
         ("Qinhuangdao", "秦皇岛"),
-        ("秦皇岛", "秦皇岛"),
         ("Xuzhou", "徐州"),
-        ("徐州", "徐州"),
         ("Weihai", "威海"),
-        ("威海", "威海"),
         ("Mianyang", "绵阳"),
         ("Xiamen", "厦门"),
         ("Yinchuan", "银川"),
@@ -287,68 +268,47 @@ fn classify_site(name: &str) -> String {
         ("Ürümqi", "乌鲁木齐"),
         ("Fuzhou", "福州"),
         ("Anhui", "安徽"),
-        ("安徽", "安徽"),
-        ("福建", "福建"),
         ("Gansu", "甘肃"),
-        ("甘肃", "甘肃"),
         ("Guangxi", "广西"),
-        ("广西", "广西"),
         ("Guizhou", "贵州"),
-        ("贵州", "贵州"),
         ("Hainan", "海南"),
-        ("海南", "海南"),
         ("Hebei", "河北"),
-        ("河北", "河北"),
         ("Henan", "河南"),
-        ("河南", "河南"),
         ("Heilongjiang", "黑龙江"),
-        ("黑龙江", "黑龙江"),
         ("Hubei", "湖北"),
-        ("湖北", "湖北"),
         ("Hunan", "湖南"),
-        ("湖南", "湖南"),
         ("Jilin", "吉林"),
-        ("吉林", "吉林"),
         ("Jiangsu", "江苏"),
-        ("江苏", "江苏"),
         ("Jiangxi", "江西"),
-        ("江西", "江西"),
         ("Liaoning", "辽宁"),
-        ("辽宁", "辽宁"),
         ("Inner Mongolia", "内蒙古"),
-        ("内蒙古", "内蒙古"),
         ("Ningxia", "宁夏"),
-        ("宁夏", "宁夏"),
         ("Qinghai", "青海"),
-        ("青海", "青海"),
         ("Shandong", "山东"),
-        ("山东", "山东"),
         ("Shanxi", "山西"),
-        ("山西", "山西"),
         ("Shaanxi", "陕西"),
-        ("陕西", "陕西"),
         ("Sichuan", "四川"),
-        ("四川", "四川"),
         ("Tianjin", "天津"),
-        ("天津", "天津"),
         ("Tibet", "西藏"),
-        ("西藏", "西藏"),
         ("Xinjiang", "新疆"),
-        ("新疆", "新疆"),
         ("Yunnan", "云南"),
-        ("云南", "云南"),
         ("Macau", "澳门"),
-        ("澳门", "澳门"),
     ];
     let lower = name.to_lowercase().replace(['\'', '’', '‘'], "");
-    SITES
+    static NORMALIZED: OnceLock<Vec<(String, &'static str)>> = OnceLock::new();
+    NORMALIZED
+        .get_or_init(|| {
+            SITES
+                .iter()
+                .map(|&(needle, label)| (needle.to_lowercase().replace('\'', ""), label))
+                .collect()
+        })
         .iter()
         .find(|(needle, label)| {
             if name.contains(label) {
                 return true;
             }
-            let needle = needle.to_lowercase().replace('\'', "");
-            lower.match_indices(&needle).any(|(start, _)| {
+            lower.match_indices(needle.as_str()).any(|(start, _)| {
                 // Match complete English place names: "Xi'an"/"Xian" must not
                 // turn an unknown site such as "Xiangtan" into Xi'an.
                 !lower[..start].ends_with(|ch: char| ch.is_ascii_alphabetic())
@@ -358,6 +318,34 @@ fn classify_site(name: &str) -> String {
         })
         .map(|(_, label)| (*label).to_string())
         .unwrap_or_else(|| "全国".into())
+}
+
+// Extra display aliases do not change the site used to match public standings.
+fn display_site(name: &str) -> Option<&'static str> {
+    const ALIASES: &[(&str, &str)] = &[
+        ("jingzhou", "荆州"),
+        ("jinhua", "金华"),
+        ("shijiazhuang", "石家庄"),
+        ("haerbin", "哈尔滨"),
+        ("xiangtan", "湘潭"),
+        ("dalian", "大连"),
+        ("yokohama", "横滨"),
+        ("seoul", "首尔"),
+        ("dhaka", "达卡"),
+        ("yunlin", "云林"),
+        ("kanpur", "坎普尔"),
+        ("chennai", "金奈"),
+        ("ho chi minh city", "胡志明市"),
+        ("south pacific", "南太平洋"),
+    ];
+    ALIASES.iter().find_map(|&(alias, label)| {
+        (name.contains(label)
+            || name.match_indices(alias).any(|(i, _)| {
+                !name[..i].ends_with(|c: char| c.is_ascii_alphabetic())
+                    && !name[i + alias.len()..].starts_with(|c: char| c.is_ascii_alphabetic())
+            }))
+        .then_some(label)
+    })
 }
 
 fn short_name(name: &str, year: &str) -> String {
@@ -379,33 +367,54 @@ fn short_name(name: &str, year: &str) -> String {
     } else {
         return name.to_string();
     };
-    if stage == "其他" || name.contains('暨') {
+    if name.contains('暨') || low.contains(" and provincial") || is_warmup(name) {
         return name.to_string();
     }
-    let location = if low.contains("world final") {
+    // QOJ includes established regional acronyms in the English title.
+    static REGIONAL: OnceLock<Regex> = OnceLock::new();
+    let regional = REGIONAL.get_or_init(|| {
+        Regex::new(r"Regional Contest\s*[(（]([A-Z]{3,8})\s+([12]\d{3})[)）]$").unwrap()
+    });
+    if series == "ICPC" {
+        if let Some(caps) = regional.captures(name) {
+            if &caps[2] == year {
+                return format!("{period} ICPC {}", &caps[1]);
+            }
+        }
+    }
+    let stage = if low.contains("south pacific preliminary contest") {
+        "预选赛"
+    } else if low.contains("asia ec online") || name.contains("亚洲东区网络") {
+        "网络赛"
+    } else if stage == "其他" {
+        return name.to_string();
+    } else if stage == "分站赛" {
+        "站"
+    } else {
+        &stage
+    };
+    let location = if low.contains("world final") || name.contains("全球总决赛") {
         "全球"
-    } else if low.contains("east continent") || name.contains("亚洲东区") {
+    } else if low.contains("east continent")
+        || low.contains("asia ec ")
+        || low.contains("ec-final")
+        || name.contains("亚洲东区")
+    {
         "亚洲东区"
+    } else if low.contains("china-final") || low.contains("china final") {
+        "中国"
     } else if site != "全国" {
         &site
-    } else if series == "CCPC" && ["网络赛", "总决赛", "女生赛", "高职赛"].contains(&stage.as_str())
+    } else if let Some(alias) = display_site(&low) {
+        alias
+    } else if series == "CCPC" && ["网络赛", "总决赛", "女生赛", "高职赛"].contains(&stage)
     {
         ""
     } else {
         return name.to_string();
     };
-    let round = if stage == "网络赛" {
-        contest_round(name)
-            .map(|round| {
-                let label = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
-                    .get(round as usize - 1)
-                    .map(|value| value.to_string())
-                    .unwrap_or_else(|| round.to_string());
-                format!(" ({label})")
-            })
-            .unwrap_or_default()
-    } else {
-        String::new()
+    let Some(round) = display_round(name) else {
+        return name.to_string();
     };
     let prefix = if series.is_empty() {
         period
@@ -414,6 +423,57 @@ fn short_name(name: &str, year: &str) -> String {
     };
     format!("{prefix} {location}{stage}{round}")
 }
+
+// Keep display-only round spellings separate from board matching. Conflicting
+// labels must retain the full title instead of silently losing a round.
+fn display_round(name: &str) -> Option<String> {
+    static ROUND: OnceLock<Regex> = OnceLock::new();
+    let re = ROUND.get_or_init(|| Regex::new(
+        r"(?ix)(?:[（(]\s*([ivxⅠ-Ⅹ]+|[1-9]\d?|[一二三四五六七八九十]+)\s*[)）]|(?:online(?:[\s_-]+(?:qualification|contest))?|preliminary|round)[\s_:\#-]+([ivxⅠ-Ⅹ]+|[1-9]\d?)(?:\b|_)|第\s*([一二三四五六七八九十\d]+)\s*[场轮]|[（(]\s*((?:level|div(?:ision)?\.?)\s*[a-z0-9]+)\s*[)）])"
+    ).unwrap());
+    let mut label = None;
+    for caps in re.captures_iter(name) {
+        let next = if let Some(group) = caps.get(4) {
+            group.as_str().to_string()
+        } else {
+            let value = caps
+                .get(1)
+                .or_else(|| caps.get(2))
+                .or_else(|| caps.get(3))?
+                .as_str();
+            let number = ordinal_number(value).or_else(|| {
+                "ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ"
+                    .chars()
+                    .position(|c| value == c.to_string())
+                    .map(|n| n as u32 + 1)
+            })?;
+            ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
+                .get(number as usize - 1)
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| number.to_string())
+        };
+        if label.as_ref().is_some_and(|previous| previous != &next) {
+            return None;
+        }
+        label = Some(next);
+    }
+    Some(label.map_or_else(String::new, |value| format!(" ({value})")))
+}
+
+fn disambiguate_short_names(items: &mut [XcpcContest]) {
+    let mut counts = HashMap::new();
+    for contest in items.iter() {
+        *counts.entry(contest.short_name.clone()).or_insert(0) += 1;
+    }
+    for contest in items {
+        if counts[&contest.short_name] > 1 {
+            contest
+                .short_name
+                .push_str(&format!(" · QOJ #{}", contest.id));
+        }
+    }
+}
+
 fn is_warmup(name: &str) -> bool {
     let low = name.to_ascii_lowercase();
     low.contains("warm up")
