@@ -14,6 +14,7 @@ mod luogu;
 mod metadata_cache;
 mod nowcoder;
 pub(crate) mod qoj;
+pub(crate) mod qoj_browser;
 pub(crate) mod service;
 pub(crate) mod relationships;
 
@@ -30,7 +31,7 @@ pub async fn fetch_platform(
         "codeforces" => codeforces::fetch(client, account, full, cursor).await,
         "luogu" => luogu::fetch(client, account, full, cursor).await,
         "nowcoder" => nowcoder::fetch(client, account, full, cursor, cache_dir).await,
-        "qoj" => qoj::fetch(client, account, full, cursor).await,
+        "qoj" => qoj::fetch(client, account, full, cursor, None).await,
         "leetcode" => leetcode::fetch(client, account, full, cursor).await,
         _ => Err(SyncError::error("不支持的平台")),
     }

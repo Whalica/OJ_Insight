@@ -34,7 +34,7 @@ Multiple accounts on one judge can be tracked. Each judge retains its own rating
 
 Mock contests keep their own configurations and session histories. Virtual contests support a pre-contest countdown, pause and resume, problem notes, and a whole-contest review. Solutions are still submitted to the original judge; OJ Insight reflects local AC records and available Codeforces / AtCoder verdicts without guessing missing wrong answers.
 
-**Contest Review** packages finished virtual contests or official AtCoder contests for deeper analysis. Packages can include the problem list, submission timeline, Markdown notes, available code, and a starting document for a language model.
+**Contest Review** packages local virtual contests, QOJ virtual participations, and official AtCoder and Codeforces contests for deeper analysis. Packages can include the problem list, submission timeline, Markdown notes, available code, and a starting document for a language model.
 
 The **ICPC / CCPC Tracker** brings together ICPC, CCPC, and provincial contest problem sets. It shows upsolving progress from local QOJ records and, where public standings are available, problem tiers. Filters cover year, stage, site, series, completion, and tier. **Following** watches public accounts of friends or teammates and highlights new ACs.
 
@@ -46,7 +46,7 @@ The **ICPC / CCPC Tracker** brings together ICPC, CCPC, and provincial contest p
 | AtCoder | Problem-level ACs, difficulty, and Algorithm Rating |
 | Luogu | Submissions or public activity, solved counts, and official difficulty when available |
 | NowCoder | Regular-problem ACs and Tracker completion |
-| QOJ | Problem-level ACs and ICPC / CCPC upsolving; full submission history requires login |
+| QOJ | Problem-level ACs and ICPC / CCPC upsolving; sign in under Settings → Accounts → QOJ for submission history and QOJ VP review. Leave Cookie blank and check the signed-in account |
 | LeetCode | Solved counts and difficulty; international-site contest rating where available |
 
 The upstream sites control what is public and may change their interfaces. OJ Insight marks missing or restricted information instead of presenting it as zero or as a complete record.

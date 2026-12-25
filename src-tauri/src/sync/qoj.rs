@@ -9,22 +9,52 @@ use super::{
 };
 use crate::models::{AccountConfig, RatingPoint, RemoteData, Submission, SyncError};
 
+pub(crate) enum Pages<'a> {
+    Http(&'a Client, String),
+    Browser(super::qoj_browser::Reader<'a>),
+}
+
+impl<'a> Pages<'a> {
+    pub(crate) fn new(
+        client: &'a Client,
+        secret: &str,
+        app: Option<&'a tauri::AppHandle>,
+        account: &'a str,
+    ) -> Result<Self, SyncError> {
+        if secret.trim().is_empty() {
+            Ok(Self::Browser(super::qoj_browser::Reader::new(
+                app, account,
+            )?))
+        } else {
+            Ok(Self::Http(
+                client,
+                normalize_qoj_cookie(secret).map_err(SyncError::auth)?,
+            ))
+        }
+    }
+
+    pub(crate) async fn read(&mut self, url: &str) -> Result<String, SyncError> {
+        match self {
+            Self::Http(client, cookie) => {
+                get_text(client, url, with_cookie(browser_headers(), cookie)).await
+            }
+            Self::Browser(reader) => reader.read(url).await,
+        }
+    }
+}
+
 pub async fn fetch(
     client: &Client,
     account: &AccountConfig,
     full: bool,
     cursor: i64,
+    app: Option<&tauri::AppHandle>,
 ) -> Result<RemoteData, SyncError> {
     let user = account.account.trim();
     if user.is_empty() {
         return Err(SyncError::error("QOJ 用户名为空"));
     }
-    if account.secret.trim().is_empty() {
-        return Err(SyncError::auth(
-            "QOJ 当前要求登录后才能查看完整提交列表；请在设置中填写完整 Cookie（cookie_name=cookie_value）",
-        ));
-    }
-    let cookie = normalize_qoj_cookie(&account.secret).map_err(SyncError::auth)?;
+    let mut pages = Pages::new(client, &account.secret, app, user)?;
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     let cutoff = if full {
@@ -34,7 +64,7 @@ pub async fn fetch(
     };
     let mut max_seen = cursor;
     for page in 1..=5000 {
-        let result = submissions(client, user, &cookie, page).await?;
+        let result = submissions(&mut pages, user, page).await?;
         if result.rows.is_empty() {
             break;
         }
@@ -65,7 +95,7 @@ pub async fn fetch(
         }
         polite_sleep(350).await;
     }
-    let ratings = fetch_current_rating(client, user, &cookie).await.ok();
+    let ratings = fetch_current_rating(&mut pages, user).await.ok();
     let empty = seen.is_empty();
     Ok(RemoteData {
         platform: "qoj".into(),
@@ -82,7 +112,7 @@ pub async fn fetch(
         notes: vec![if empty {
             "QOJ 已登录，当前筛选下没有 AC 提交".into()
         } else {
-            "QOJ 完整提交列表当前需要登录；本地通过 Cookie 读取".into()
+            "已核对 QOJ 提交列表".into()
         }],
         cursor_epoch: max_seen.max(now_epoch().saturating_sub(48 * 3600)),
         replace_submissions: full,
@@ -91,12 +121,11 @@ pub async fn fetch(
 }
 
 async fn fetch_current_rating(
-    client: &Client,
+    pages: &mut Pages<'_>,
     user: &str,
-    cookie: &str,
 ) -> Result<Vec<RatingPoint>, SyncError> {
     let url = format!("https://qoj.ac/user/profile/{}", urlencoding::encode(user));
-    let html = get_text(client, &url, with_cookie(browser_headers(), cookie)).await?;
+    let html = pages.read(&url).await?;
     if looks_like_login(&html) {
         return Err(SyncError::auth("QOJ 登录状态已失效，暂时无法读取 Rating"));
     }
@@ -145,6 +174,9 @@ pub(crate) struct QojRow {
     pub submission: Submission,
     pub verdict: String,
     pub score: Option<f64>,
+    pub relative_seconds: Option<i64>,
+    pub time_ms: Option<i64>,
+    pub memory_bytes: Option<i64>,
 }
 
 impl QojRow {
@@ -161,17 +193,20 @@ pub(crate) struct SubmissionPage {
     pub more: bool,
 }
 
-async fn submissions(
-    client: &Client,
-    user: &str,
-    cookie: &str,
-    page: usize,
-) -> Result<SubmissionPage, SyncError> {
-    let url = format!(
+pub(crate) fn submission_url(user: &str, page: usize) -> String {
+    format!(
         "https://qoj.ac/submissions?submitter={}&min_score=100&max_score=100&page={page}",
         urlencoding::encode(user)
-    );
-    let html = get_text(client, &url, with_cookie(browser_headers(), cookie))
+    )
+}
+
+async fn submissions(
+    pages: &mut Pages<'_>,
+    user: &str,
+    page: usize,
+) -> Result<SubmissionPage, SyncError> {
+    let url = submission_url(user, page);
+    let html = pages.read(&url)
         .await
         .map_err(|e| {
             if e.message.contains("HTTP 403") {
@@ -194,6 +229,26 @@ fn cell_text(element: ElementRef<'_>) -> String {
 }
 
 fn parse_page(html: &str, user: &str, page: usize) -> Result<SubmissionPage, SyncError> {
+    parse_submission_table(html, user, page, None)
+}
+
+fn elapsed_seconds(text: &str) -> Option<i64> {
+    let mut parts = text.trim().split(':');
+    let hours = parts.next()?.parse::<u32>().ok()?;
+    let minutes = parts.next()?.parse::<u32>().ok()?;
+    let seconds = parts.next()?.parse::<u32>().ok()?;
+    if parts.next().is_some() || minutes > 59 || seconds > 59 {
+        return None;
+    }
+    Some(i64::from(hours) * 3600 + i64::from(minutes * 60 + seconds))
+}
+
+pub(crate) fn parse_submission_table(
+    html: &str,
+    user: &str,
+    page: usize,
+    vp: Option<(&str, i64)>,
+) -> Result<SubmissionPage, SyncError> {
     if looks_like_login(html) {
         return Err(SyncError::auth(
             "QOJ 登录已失效，请在设置中更新所选账号的 Cookie。",
@@ -287,7 +342,25 @@ fn parse_page(html: &str, user: &str, page: usize) -> Result<SubmissionPage, Syn
                     "QOJ 返回了其他账号的提交，已取消本次读取。",
                 ));
             }
-            let epoch = parse_qoj_time(&cell_text(row));
+            let submitted = column(&["submit time", "submission time", "提交时间"])
+                .and_then(cell)
+                .ok_or_else(invalid)?;
+            let mut epoch = parse_qoj_time(&submitted);
+            let mut relative_seconds = None;
+            if let Some((contest, start)) = vp {
+                let expected = format!("/contest/{contest}");
+                let marker = anchors.iter().any(|a| {
+                    cell_text(*a) == "#"
+                        && a.value()
+                            .attr("href")
+                            .is_some_and(|h| h.ends_with(&expected))
+                });
+                if marker {
+                    let elapsed = elapsed_seconds(&submitted).ok_or_else(invalid)?;
+                    epoch = start.checked_add(elapsed).ok_or_else(invalid)?;
+                    relative_seconds = Some(elapsed);
+                }
+            }
             if epoch <= 0 {
                 return Err(invalid());
             }
@@ -310,7 +383,21 @@ fn parse_page(html: &str, user: &str, page: usize) -> Result<SubmissionPage, Syn
             } else {
                 result
             };
+            let measure = |names: &[&str], unit: &str| {
+                column(names)
+                    .and_then(cell)?
+                    .to_ascii_lowercase()
+                    .strip_suffix(unit)?
+                    .trim()
+                    .parse::<i64>()
+                    .ok()
+                    .filter(|v| *v >= 0)
+            };
             rows.push(QojRow {
+                relative_seconds,
+                time_ms: measure(&["time", "用时", "运行时间"], "ms"),
+                memory_bytes: measure(&["memory", "内存"], "kb")
+                    .and_then(|kb| kb.checked_mul(1024)),
                 submission: Submission {
                     platform: "qoj".into(),
                     account: user.into(),

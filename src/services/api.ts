@@ -52,6 +52,8 @@ export const api = {
   getCompanionStatus: () => invoke<CompanionStatus>('get_companion_status'),
   setCompanionPort: (port: number) => invoke<CompanionStatus>('set_companion_port', { port }),
   storageInfo: () => invoke<StorageInfo>('get_storage_info'),
+  openQojLogin: () => invoke<void>('open_qoj_login'),
+  checkQojLogin: (account: string) => invoke<void>('check_qoj_login', { account }),
   getAccounts: () => invoke<AccountConfig[]>('get_accounts'),
   saveAccount: (platform: Platform, account: string, secret: string) =>
     invoke<void>('save_account', { platform, account, secret }),

@@ -70,6 +70,9 @@ export async function installTauriMock(page: Page, fixtures: TauriFixtures = {})
           localStorage.setItem('__test_solve_records__', JSON.stringify(rows.filter((row) => row.id !== args.id)));
           return undefined;
         }
+        case 'open_qoj_login':
+        case 'check_qoj_login':
+          return undefined;
         case 'get_accounts':
           if (currentAccounts.length && (window as unknown as { __TEST_REFRESH_FAIL__?: boolean }).__TEST_REFRESH_FAIL__) throw new Error('账号刷新失败，请重试');
           return currentAccounts;

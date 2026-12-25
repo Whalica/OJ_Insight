@@ -57,15 +57,26 @@ pub(crate) async fn sync_platform(
             &account.secret,
         );
 
-        match super::fetch_platform(
-            &state.client,
-            &account,
-            full || cursor == 0,
-            cursor,
-            &state.data_dir.join("public-cache"),
-        )
-        .await
-        {
+        let result = if platform == "qoj" && account.secret.trim().is_empty() {
+            super::qoj::fetch(
+                &state.client,
+                &account,
+                full || cursor == 0,
+                cursor,
+                state.qoj_app.as_ref(),
+            )
+            .await
+        } else {
+            super::fetch_platform(
+                &state.client,
+                &account,
+                full || cursor == 0,
+                cursor,
+                &state.data_dir.join("public-cache"),
+            )
+            .await
+        };
+        match result {
             Ok(mut remote) => {
                 partial |= remote.activity_only && platform != "luogu";
                 if remote.ratings.is_none()

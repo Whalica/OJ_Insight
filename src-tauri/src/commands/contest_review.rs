@@ -14,6 +14,8 @@ use crate::sync::browser_headers;
 
 #[path = "contest_review_codeforces.rs"]
 mod codeforces;
+#[path = "contest_review_qoj.rs"]
+mod qoj;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -102,6 +104,10 @@ fn normalize_contest_id(platform: &str, input: &str) -> Result<String, String> {
         return Err("请输入比赛 ID 或链接".into());
     }
     let (path_pattern, id_pattern) = match platform {
+        "qoj" => (
+            r"^https?://(?:www\.)?qoj\.ac/contest/([1-9][0-9]*)(?:[/#?]|$)",
+            r"^[1-9][0-9]*$",
+        ),
         "codeforces" => (
             r"^https?://(?:www\.)?codeforces\.com/(?:contest|problemset/problem)/([1-9][0-9]*)(?:[/#?]|$)",
             r"^[1-9][0-9]*$",
@@ -110,7 +116,7 @@ fn normalize_contest_id(platform: &str, input: &str) -> Result<String, String> {
             r"/contests/([A-Za-z0-9_-]+)(?:[/#?]|$)",
             r"^[A-Za-z0-9_-]+$",
         ),
-        _ => return Err("当前版本比赛复盘支持 AtCoder 和 Codeforces".into()),
+        _ => return Err("当前版本比赛复盘支持 AtCoder、Codeforces 和 QOJ VP".into()),
     };
     if let Some(id) = Regex::new(path_pattern)
         .map_err(|e| e.to_string())?
@@ -198,6 +204,7 @@ async fn load_contest(
             )
             .await
         }
+        "qoj" => qoj::load(state, account, &contest_id, &secret, include_post_contest, with_source).await,
         "codeforces" => {
             let credentials = serde_json::from_str(&secret).ok();
             codeforces::load(&state.client, account, &contest_id, include_post_contest, credentials).await
@@ -808,7 +815,7 @@ fn render_documents(
             } else {
                 format!("{}（{}）", format_epoch(item.epoch_second), format_relative(item.relative_seconds))
             };
-            submissions_doc.push_str(&format!("\n### 提交 {} · {}\n\n- 时间：{}\n- 阶段：{}\n- 结果：{}\n- 语言：{}\n- 用时：{}\n- 内存：{}\n- 得分：{}\n- 链接：{}\n\n", item.id, item.verdict, time, if item.post_contest { "赛后补题" } else { "正式比赛" }, item.verdict, item.language, item.time_ms.map(|value| format!("{value} ms")).unwrap_or_else(|| "未知".into()), item.memory_bytes.map(|value| format!("{} KB", value / 1024)).unwrap_or_else(|| "未知".into()), optional_float(item.score), item.url));
+            submissions_doc.push_str(&format!("\n### 提交 {} · {}\n\n- 时间：{}\n- 阶段：{}\n- 结果：{}\n- 语言：{}\n- 用时：{}\n- 内存：{}\n- 得分：{}\n- 链接：{}\n\n", item.id, item.verdict, time, if item.post_contest { "赛后补题" } else if contest.platform == "qoj" { "虚拟参赛（VP）" } else { "正式比赛" }, item.verdict, item.language, item.time_ms.map(|value| format!("{value} ms")).unwrap_or_else(|| "未知".into()), item.memory_bytes.map(|value| format!("{} KB", value / 1024)).unwrap_or_else(|| "未知".into()), optional_float(item.score), item.url));
             if let Some(source) = &item.source {
                 submissions_doc.push_str(&code_block(source, &item.language));
             } else {
@@ -1021,7 +1028,10 @@ mod tests {
         );
         assert!(normalize_contest_id("codeforces", "https://example.com/contest/2030").is_err());
         assert!(normalize_contest_id("nowcoder", "11244").is_err());
-        assert!(normalize_contest_id("qoj", "123").is_err());
+        assert_eq!(normalize_contest_id("qoj", "123").unwrap(), "123");
+        assert_eq!(normalize_contest_id("qoj", "https://qoj.ac/contest/123/submissions?page=2").unwrap(), "123");
+        assert!(normalize_contest_id("qoj", "https://example.com/contest/123").is_err());
+        assert!(normalize_contest_id("qoj", "https://qoj.ac/problem/123").is_err());
     }
 
     #[test]

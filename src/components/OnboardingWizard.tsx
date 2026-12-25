@@ -130,7 +130,7 @@ export default function OnboardingWizard({ step, onStep, accounts, statuses, syn
         <div className="onboarding-platforms" aria-label={t('选择平台')}>{PLATFORM_ORDER.map((p) => <button key={p} disabled={working || pendingRefresh} aria-pressed={platform === p} className={platform === p ? 'active' : ''} onClick={() => { setPlatform(p); setError(''); }}><PlatformIcon platform={p} />{PLATFORM_META[p].name}{drafts[p]?.account.trim() && <Check size={14} aria-label={t('已填写')} />}</button>)}</div>
         <div className="onboarding-account"><label htmlFor="onboarding-account">{PLATFORM_META[platform].name} · {t('账号 ID')}</label><input id="onboarding-account" value={draft.account} onChange={(event) => change('account', event.target.value)} placeholder={t(PLATFORM_META[platform].accountHint)} disabled={working || pendingRefresh} autoComplete="off" spellCheck={false} /><p>{t(PLATFORM_META[platform].accountHint)}</p>
           {platform !== 'codeforces' && PLATFORM_META[platform].secretHint && <><label htmlFor="onboarding-cookie">{t('Cookie（可选）')}</label><input id="onboarding-cookie" type="password" value={draft.secret} onChange={(event) => change('secret', event.target.value)} placeholder={t(PLATFORM_META[platform].secretHint!)} disabled={working || pendingRefresh} autoComplete="off" /></>}
-          {platform === 'qoj' && <p>{t('QOJ 的完整提交历史需要登录 Cookie；也可以稍后在设置中补充。')}</p>}
+          {platform === 'qoj' && <p>{t('QOJ 的完整提交历史需要登录，可以稍后在设置中选择应用内登录。')}</p>}
           {platform === 'codeforces' && <p>{t('公开数据无需密码；可选 API Key / Secret 可在账号设置中补充。')}</p>}
         </div><div className="onboarding-note"><ShieldCheck size={16} />{t('这里只保存账号配置。点击下一步后，由你选择是否同步。')}</div>
       </>}
