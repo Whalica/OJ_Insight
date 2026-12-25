@@ -455,6 +455,74 @@ mod tests {
     }
 
     #[test]
+    fn identical_qoj_metadata_does_not_rewrite_cached_submissions() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        replace_accounts(&mut conn, "qoj", &[entry("qoj", "a")]).unwrap();
+        apply_remote(&mut conn, &remote("qoj", "a")).unwrap();
+        let mut contests: Vec<XcpcContest> = serde_json::from_value(serde_json::json!([{
+            "id":"1", "name":"Contest", "shortName":"C", "url":"", "date":"",
+            "year":"2026", "series":[], "stage":"", "site":"",
+            "problems":[{"index":"A","name":"A","problemId":"A","url":"",
+                         "tier":"gold","tags":["graph","graph"]}]
+        }])).unwrap();
+        assert_eq!(apply_qoj_problem_ratings(&conn, &contests).unwrap(), 1);
+        assert_eq!(apply_qoj_problem_ratings(&conn, &contests).unwrap(), 0);
+        contests[0].problems[0].tier = None;
+        contests[0].problems[0].tags.clear();
+        assert_eq!(apply_qoj_problem_ratings(&conn, &contests).unwrap(), 0);
+        let cached: (String, String) = conn.query_row(
+            "SELECT difficulty,tags FROM submissions WHERE platform='qoj'", [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).unwrap();
+        assert_eq!(cached, ("金题".into(), r#"["graph"]"#.into()));
+    }
+
+    #[test]
+    fn snapshot_keeps_account_boundaries_and_first_ac_before_the_range() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        replace_all_accounts(&mut conn, &[
+            entry("codeforces", "a"), entry("codeforces", "b"), entry("luogu", "c"),
+        ]).unwrap();
+        let mut a = remote("codeforces", "a");
+        a.submissions[0].source_day = Some("2025-12-31".into());
+        for id in ["second", "third"] {
+            let mut repeat = a.submissions[0].clone();
+            repeat.source_day = Some("2026-01-01".into());
+            repeat.epoch_second += 60;
+            repeat.submission_id = id.into();
+            a.submissions.push(repeat);
+        }
+        assert_eq!(apply_remote(&mut conn, &a).unwrap(), (3, 0));
+        assert_eq!(apply_remote(&mut conn, &a).unwrap(), (0, 0));
+        a.submissions[0].language = "Rust".into();
+        assert_eq!(apply_remote(&mut conn, &a).unwrap(), (0, 1));
+        let mut b = remote("codeforces", "b");
+        b.submissions[0].source_day = Some("2026-01-01".into());
+        apply_remote(&mut conn, &b).unwrap();
+        let mut c = remote("luogu", "c");
+        c.submissions.clear();
+        c.activity_only = true;
+        apply_remote(&mut conn, &c).unwrap();
+
+        for (metric, expected) in [
+            ("first_ac", 1), ("daily_unique", 2), ("accepted_submissions", 3), ("activity", 6),
+        ] {
+            let result = snapshot(&conn, None, Some("2026-01-01"), Some("2026-01-01"),
+                metric, None, None, "America/New_York").unwrap();
+            assert_eq!(result.daily.len(), 1, "{metric}");
+            assert_eq!(result.daily[0].count, expected, "{metric}");
+            assert_eq!(result.stats.solved, 1);
+            assert_eq!(result.stats.accepted_submissions, 3);
+            assert_eq!(result.career.active_days, 2);
+            assert_eq!(result.career.peak_count, 6);
+        }
+        let a_only = snapshot(&conn, Some("codeforces"), Some("2026-01-01"), None,
+            "first_ac", Some("a"), Some("oj"), "Asia/Shanghai").unwrap();
+        assert!(a_only.daily.is_empty());
+        assert_eq!(a_only.stats.accepted_submissions, 2);
+    }
+
+    #[test]
     fn failed_rating_refresh_preserves_cache_but_empty_success_clears_it() {
         let mut conn = open(Path::new(":memory:")).unwrap();
         replace_accounts(&mut conn, "codeforces", &[entry("codeforces", "alice")]).unwrap();

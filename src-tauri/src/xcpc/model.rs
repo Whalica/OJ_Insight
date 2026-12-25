@@ -2,9 +2,9 @@ const ROOT_CATEGORIES: [(&str, usize); 3] = [("21", 1), ("205", 1), ("212", 1)];
 const CATALOG_CACHE_VERSION: u32 = 5;
 
 #[derive(serde::Serialize, serde::Deserialize)]
-struct CatalogCache {
+struct CatalogCache<T = Vec<XcpcContest>> {
     version: u32,
-    contests: Vec<XcpcContest>,
+    contests: T,
 }
 
 #[derive(Clone)]

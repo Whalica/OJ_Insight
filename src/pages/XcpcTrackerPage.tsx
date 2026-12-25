@@ -121,7 +121,7 @@ export default function XcpcTrackerPage({ syncing, onSync, onOpenSettings, notif
   const filtered = useMemo(() => {
     const keyword = query.trim().toLowerCase();
     return contests.filter((contest) => {
-      const haystack = `${contest.name} ${contest.shortName} ${contest.site} ${contest.year}`.toLowerCase();
+      const haystack = keyword && `${contest.name} ${contest.shortName} ${contest.site} ${contest.year}`.toLowerCase();
       return (!keyword || haystack.includes(keyword)) &&
         (series === 'all' || contest.series.includes(series)) &&
         (!selectedStages.length || selectedStages.includes(contest.stage)) &&
@@ -142,13 +142,23 @@ export default function XcpcTrackerPage({ syncing, onSync, onOpenSettings, notif
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const visible = filtered.slice((Math.min(page, pageCount) - 1) * pageSize, Math.min(page, pageCount) * pageSize);
   const widestVisibleContest = Math.max(1, ...visible.map((contest) => displayedProblems(contest).length));
-  const solvedContests = filtered.filter((contest) => {
-    const problems = displayedProblems(contest);
-    return problems.length > 0 && problems.every((problem) => problem.solved);
-  }).length;
-  const solvedProblems = filtered.reduce((sum, contest) => sum + displayedProblems(contest).filter((problem) => problem.solved).length, 0);
-  const totalProblems = filtered.reduce((sum, contest) => sum + displayedProblems(contest).length, 0);
-  const ratedContests = filtered.filter((contest) => contest.boardSource).length;
+  const { solvedContests, solvedProblems, totalProblems, ratedContests } = useMemo(() => {
+    const totals = { solvedContests: 0, solvedProblems: 0, totalProblems: 0, ratedContests: 0 };
+    for (const contest of filtered) {
+      if (contest.boardSource) totals.ratedContests++;
+      let total = 0;
+      let solved = 0;
+      for (const problem of contest.problems) {
+        if (selectedTiers.length && (!problem.tier || !selectedTiers.includes(problem.tier))) continue;
+        total++;
+        if (problem.solved) solved++;
+      }
+      totals.totalProblems += total;
+      totals.solvedProblems += solved;
+      if (total && solved === total) totals.solvedContests++;
+    }
+    return totals;
+  }, [filtered, selectedTiers]);
   const knowledge = useMemo<KnowledgeBucket[]>(() => buildKnowledgeProfile('qoj', contests.flatMap((contest) => contest.problems)), [contests]);
   const activeFilterCount = [selectedStages, selectedYears, selectedSites, selectedProgress, selectedTiers].filter((values) => values.length > 0).length;
 

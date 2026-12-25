@@ -375,6 +375,16 @@ mod tests {
                 "The 10th Hebei Collegiate Programming Contest",
                 "第10届 河北省赛",
             ),
+            ("第十二届中国大学生程序设计竞赛 荆州站（CCPC 2026 Jingzhou Site）", "2026 CCPC 荆州站"),
+            ("The 2026 ICPC Asia Yokohama Regional Contest", "2026 ICPC 横滨区域赛"),
+            ("The 2016 ACM-ICPC Asia China-Final Contest (CHINA-Final 2016)", "2016 ICPC 中国总决赛"),
+            ("The 2026 ICPC Southwestern Europe Regional Contest (SWERC 2026)", "2026 ICPC SWERC"),
+            ("The 2026 ICPC South Pacific Preliminary Contest (Level B)", "2026 ICPC 南太平洋预选赛 (Level B)"),
+            ("2026 ICPC Asia EC Online Contest (Ⅱ)", "2026 ICPC 亚洲东区网络赛 (II)"),
+            ("2026 CCPC 网络预选赛（二）", "2026 CCPC 网络赛 (II)"),
+            ("2026 CCPC 网络预选赛第二场 (II)", "2026 CCPC 网络赛 (II)"),
+            ("2026 CCPC 网络赛 Round #3", "2026 CCPC 网络赛 (III)"),
+            ("2026 CCPC 全国邀请赛（南昌）第一场", "2026 CCPC 南昌邀请赛 (I)"),
             ("第十一届中国大学生程序设计竞赛总决赛", "第11届 CCPC 总决赛"),
         ] {
             assert_eq!(short_name(name, &extract_year(name)), expected, "{name}");
@@ -386,11 +396,24 @@ mod tests {
         for name in [
             "CCPC 河南省大学生程序设计竞赛",
             "ACM-HK Programming Contest 2026",
+            "2026 CCPC 网络预选赛第一场 (II)",
+            "The 2025 CCPC Shandong Invitational Contest and Provincial Collegiate Programming Contest",
             "The 2026 ICPC Asia Unknown City Regional Contest",
             "2026 CCPC 全国邀请赛（南昌）暨第三届江西省赛",
         ] {
             assert_eq!(short_name(name, &extract_year(name)), name);
         }
+    }
+
+    #[test]
+    fn adds_qoj_ids_only_when_display_names_collide() {
+        let mut contests = vec![online_contest("I", 0), online_contest("I", 0), online_contest("II", 0)];
+        contests[0].id = "123".into();
+        contests[1].id = "456".into();
+        disambiguate_short_names(&mut contests);
+        assert_eq!(contests[0].short_name, "2026 ICPC 亚洲东区网络赛 (I) · QOJ #123");
+        assert_eq!(contests[1].short_name, "2026 ICPC 亚洲东区网络赛 (I) · QOJ #456");
+        assert_eq!(contests[2].short_name, "2026 ICPC 亚洲东区网络赛 (II)");
     }
 
     #[test]

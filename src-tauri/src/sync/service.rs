@@ -8,7 +8,7 @@ pub(crate) async fn sync_platform(
     platform: &str,
     full: bool,
 ) -> Result<SyncResult, String> {
-    let _operation = state.operations.enter()?;
+    let _operation = state.operations.enter_sync(platform)?;
     let accounts = {
         let conn = state.db.lock().map_err(|_| "数据库锁异常".to_string())?;
         db::get_accounts(&conn)?
