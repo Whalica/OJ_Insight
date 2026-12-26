@@ -46,7 +46,7 @@ The **ICPC / CCPC Tracker** brings together ICPC, CCPC, and provincial contest p
 | AtCoder | Problem-level ACs, difficulty, and Algorithm Rating |
 | Luogu | Submissions or public activity, solved counts, and official difficulty when available |
 | NowCoder | Regular-problem ACs and Tracker completion |
-| QOJ | Problem-level ACs and ICPC / CCPC upsolving; sign in under Settings → Accounts → QOJ for submission history and QOJ VP review. Leave Cookie blank and check the signed-in account |
+| QOJ | Problem-level ACs and ICPC / CCPC upsolving; for submission history and QOJ VP review, sign in at qoj.ac in your default browser, then read the saved QOJ login cookies from local Chrome under Settings → Accounts → QOJ and save the account. Only qoj.ac login cookies are read; passwords are never read. Automatic reading currently supports Chrome on macOS, and a full Cookie can still be pasted manually |
 | LeetCode | Solved counts and difficulty; international-site contest rating where available |
 
 The upstream sites control what is public and may change their interfaces. OJ Insight marks missing or restricted information instead of presenting it as zero or as a complete record.

@@ -71,8 +71,9 @@ export async function installTauriMock(page: Page, fixtures: TauriFixtures = {})
           return undefined;
         }
         case 'open_qoj_login':
-        case 'check_qoj_login':
           return undefined;
+        case 'import_qoj_cookie':
+          return '__Host-UOJSESSID=sample-session; __Host-UOJREMEMBER=sample-remember';
         case 'get_accounts':
           if (currentAccounts.length && (window as unknown as { __TEST_REFRESH_FAIL__?: boolean }).__TEST_REFRESH_FAIL__) throw new Error('账号刷新失败，请重试');
           return currentAccounts;

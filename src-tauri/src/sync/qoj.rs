@@ -9,37 +9,73 @@ use super::{
 };
 use crate::models::{AccountConfig, RatingPoint, RemoteData, Submission, SyncError};
 
-pub(crate) enum Pages<'a> {
-    Http(&'a Client, String),
-    Browser(super::qoj_browser::Reader<'a>),
+#[cfg(test)]
+pub(crate) static FORCE_BROWSER: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) struct Pages<'a> {
+    client: &'a Client,
+    account: String,
+    cookie: String,
+    browser: Option<super::qoj_browser::BrowserReader>,
+    use_browser: bool,
 }
 
 impl<'a> Pages<'a> {
-    pub(crate) fn new(
-        client: &'a Client,
-        secret: &str,
-        app: Option<&'a tauri::AppHandle>,
-        account: &'a str,
-    ) -> Result<Self, SyncError> {
+    pub(crate) fn new(client: &'a Client, secret: &str, account: &str) -> Result<Self, SyncError> {
         if secret.trim().is_empty() {
-            Ok(Self::Browser(super::qoj_browser::Reader::new(
-                app, account,
-            )?))
-        } else {
-            Ok(Self::Http(
-                client,
-                normalize_qoj_cookie(secret).map_err(SyncError::auth)?,
-            ))
+            return Err(SyncError::auth(
+                "QOJ Cookie 为空。请在「设置 → 账号设置 → QOJ」打开浏览器登录，再读取浏览器 Cookie 并保存账号。",
+            ));
         }
+        let cookie = normalize_qoj_cookie(secret).map_err(SyncError::auth)?;
+        Ok(Self {
+            client,
+            account: account.trim().to_string(),
+            cookie,
+            browser: None,
+            use_browser: false,
+        })
     }
 
     pub(crate) async fn read(&mut self, url: &str) -> Result<String, SyncError> {
-        match self {
-            Self::Http(client, cookie) => {
-                get_text(client, url, with_cookie(browser_headers(), cookie)).await
+        #[cfg(test)]
+        let force_browser = FORCE_BROWSER.load(std::sync::atomic::Ordering::SeqCst);
+        #[cfg(not(test))]
+        let force_browser = false;
+        if !self.use_browser && !force_browser {
+            match get_text(
+                self.client,
+                url,
+                with_cookie(browser_headers(), &self.cookie),
+            )
+            .await
+            {
+                Ok(html) => {
+                    if looks_like_challenge(&html) {
+                        self.use_browser = true;
+                    } else {
+                        return Ok(html);
+                    }
+                }
+                // QOJ sits behind Cloudflare. A cookie-only HTTP request can be
+                // challenged even when its session cookies are valid, because
+                // clearance is bound to the browser's TLS/HTTP2 fingerprint.
+                Err(error)
+                    if error.message.contains("HTTP 403") || error.message.contains("HTTP 503") =>
+                {
+                    self.use_browser = true;
+                }
+                Err(error) => return Err(error),
             }
-            Self::Browser(reader) => reader.read(url).await,
         }
+        if self.browser.is_none() {
+            self.browser = Some(super::qoj_browser::BrowserReader::new(
+                &self.cookie,
+                &self.account,
+            )?);
+        }
+        self.browser.as_mut().unwrap().read(url).await
     }
 }
 
@@ -48,13 +84,12 @@ pub async fn fetch(
     account: &AccountConfig,
     full: bool,
     cursor: i64,
-    app: Option<&tauri::AppHandle>,
 ) -> Result<RemoteData, SyncError> {
     let user = account.account.trim();
     if user.is_empty() {
         return Err(SyncError::error("QOJ 用户名为空"));
     }
-    let mut pages = Pages::new(client, &account.secret, app, user)?;
+    let mut pages = Pages::new(client, &account.secret, user)?;
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     let cutoff = if full {
@@ -170,6 +205,14 @@ pub(crate) fn looks_like_login(html: &str) -> bool {
         || low.contains("must now be logged in to view submissions")
 }
 
+pub(crate) fn looks_like_challenge(html: &str) -> bool {
+    let low = html.to_ascii_lowercase();
+    low.contains("<title>just a moment")
+        || html.contains("<title>请稍候")
+        || low.contains("cf-mitigated")
+        || (low.contains("enable javascript and cookies to continue") && low.contains("cloudflare"))
+}
+
 pub(crate) struct QojRow {
     pub submission: Submission,
     pub verdict: String,
@@ -212,7 +255,7 @@ async fn submissions(
             if e.message.contains("HTTP 403") {
                 SyncError::error("QOJ 拒绝了请求（HTTP 403）。请先在浏览器确认提交页可访问，稍后再试。已有记录已保留。")
             } else if e.message.contains("HTTP 401") {
-                SyncError::auth("QOJ 登录已失效，请在设置中更新所选账号的 Cookie。")
+                SyncError::auth("QOJ 登录已失效，请在设置的 QOJ 卡片中重新读取浏览器 Cookie 并保存账号。")
             } else {
                 e
             }
@@ -251,7 +294,7 @@ pub(crate) fn parse_submission_table(
 ) -> Result<SubmissionPage, SyncError> {
     if looks_like_login(html) {
         return Err(SyncError::auth(
-            "QOJ 登录已失效，请在设置中更新所选账号的 Cookie。",
+            "QOJ 登录已失效，请在设置的 QOJ 卡片中重新读取浏览器 Cookie 并保存账号。",
         ));
     }
     let doc = Html::parse_document(html);
@@ -336,7 +379,13 @@ pub(crate) fn parse_submission_table(
                 .filter_map(|a| a.value().attr("href"))
                 .find_map(|h| h.split_once("/user/profile/"))
                 .map(|(_, name)| name.split(['/', '?', '#']).next().unwrap_or("").to_string())
-                .or_else(|| owner_col.and_then(cell));
+                // Some QOJ tables render the submitter as a span and append a
+                // contest marker ("sample #") instead of a profile link.
+                .or_else(|| {
+                    owner_col
+                        .and_then(cell)
+                        .map(|value| value.split_whitespace().next().unwrap_or("").to_string())
+                });
             if !owner.is_some_and(|owner| owner.eq_ignore_ascii_case(user)) {
                 return Err(SyncError::error(
                     "QOJ 返回了其他账号的提交，已取消本次读取。",
@@ -536,5 +585,26 @@ mod submission_tests {
             matches!(parse_page("<title>Login - QOJ.ac</title>", "sample", 1),
             Err(error) if error.status == "auth_required")
         );
+    }
+
+    #[test]
+    fn reads_current_submitter_cells_with_a_contest_marker() {
+        let html = page("AC ✓").replace(
+            r#"<td><a href="/user/profile/sample">sample</a></td>"#,
+            r#"<td><span class="uoj-username">sample</span> <sup><a href="/contest/21">#</a></sup></td>"#,
+        );
+        let data = parse_page(&html, "sample", 1).unwrap();
+        assert_eq!(data.rows.len(), 1);
+        assert_eq!(data.rows[0].submission.submission_id, "10001");
+        assert!(parse_page(&html, "another-user", 1).is_err());
+    }
+
+    #[test]
+    fn recognizes_cloudflare_challenge_pages() {
+        assert!(looks_like_challenge(
+            "<html><head><title>Just a moment...</title></head><body>Enable JavaScript and cookies to continue. Cloudflare</body></html>"
+        ));
+        assert!(looks_like_challenge("<title>请稍候…</title>"));
+        assert!(!looks_like_challenge("<title>Submissions - QOJ.ac</title>"));
     }
 }

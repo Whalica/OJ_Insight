@@ -46,41 +46,56 @@ test('QOJ VP uses the selected account and clears outdated previews', async ({ p
   await expect(page.getByPlaceholder('例如 abc380 或比赛链接')).toHaveValue('');
 });
 
-test('QOJ in-app login can be checked without saving a cookie', async ({ page }) => {
+test('QOJ browser login fills the locally read Chrome cookie', async ({ page }) => {
   await page.setViewportSize({ width: 1170, height: 825 });
   await installTauriMock(page, { accounts: [{ platform: 'qoj', account: 'sample', secret: '' }] });
   await page.addInitScript(() => localStorage.setItem('oj-insight.preferences', JSON.stringify({ theme: 'gray', autoSync: false, autoCheckUpdates: false })));
   await page.goto('/');
   await page.getByRole('navigation').getByRole('button', { name: '设置', exact: true }).click();
   await page.getByRole('button', { name: '账号设置' }).click();
-  const login = page.getByRole('button', { name: '应用内登录' });
+  const login = page.getByRole('button', { name: '浏览器登录', exact: true });
   await login.click();
-  await page.getByRole('button', { name: '检查登录 · sample' }).click();
-  await expect(page.getByText('已确认登录账号，提交页可用。')).toBeVisible();
-  await expect(page.getByLabel('QOJ Cookie 1')).toHaveValue('');
-  const commands = await page.evaluate(() => (window as any).__TAURI_CALLS__.filter((call: any) => call.command.includes('qoj_login')));
-  expect(commands.map((call: any) => call.command)).toEqual(['open_qoj_login', 'check_qoj_login']);
+  await page.getByRole('button', { name: '读取浏览器 Cookie · sample' }).click();
+  const cookie = '__Host-UOJSESSID=sample-session; __Host-UOJREMEMBER=sample-remember';
+  await expect(page.getByText('已填入 Chrome 中的 QOJ 登录 Cookie，请保存账号。')).toBeVisible();
+  await expect(page.getByLabel('QOJ Cookie 1')).toHaveValue(cookie);
+  await expect(page.getByLabel('QOJ ID 1')).toHaveValue('sample');
+  const commands = await page.evaluate(() => (window as any).__TAURI_CALLS__.filter((call: any) => ['open_qoj_login', 'import_qoj_cookie', 'check_qoj_login'].includes(call.command)));
+  expect(commands.map((call: any) => call.command)).toEqual(['open_qoj_login', 'import_qoj_cookie']);
   expect(commands[1].args).toEqual({ account: 'sample' });
+  await expect(page.locator('.toast')).toHaveCount(0, { timeout: 6000 });
   await page.mouse.move(0, 0);
   await login.locator('xpath=ancestor::article').screenshot({ path: test.info().outputPath('login.png') });
+  await page.getByRole('button', { name: '保存账号' }).click();
+  await expect.poll(async () => page.evaluate(() => (window as any).__TAURI_CALLS__.filter((call: any) => call.command === 'save_all_accounts').at(-1)?.args.accounts?.[0]?.secret)).toBe(cookie);
 });
 
 test('QOJ reader exports supported cells and paging without form fields or unrelated links', async ({ page }) => {
   const { readFileSync } = await import('node:fs');
   const script = readFileSync('src-tauri/src/sync/qoj_page.js', 'utf8');
   const url = 'https://qoj.ac/submissions?page=1';
-  await page.route('https://qoj.ac/**', route => route.fulfill({ contentType: 'text/html', body: `
+  await page.route('https://qoj.ac/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/challenge') return route.fulfill({ contentType: 'text/html', body: '<title>Just a moment...</title><div id="challenge-error-text">checking</div>' });
+    if (path === '/login') return route.fulfill({ contentType: 'text/html', body: '<title>Login - QOJ.ac</title><form><input type="password" name="password"></form>' });
+    return route.fulfill({ contentType: 'text/html', body: `
     <ul role="tablist"><li><a class="uoj-username" href="/user/profile/sample">sample</a></li></ul>
     <table><tr><td><a href="/submission/42?irrelevant=skip">#42</a></td><td>AC ✓</td>
     <td><a href="/user/profile/sample">sample</a><sup><a href="/contest/7">#</a></sup></td>
     <td><form><input value="skip"></form></td></tr></table>
-    <a href="?page=2&irrelevant=skip">next</a><a href="/logout">skip</a>` }));
+    <a href="?page=2&irrelevant=skip">next</a><a href="/logout">skip</a>` });
+  });
   await page.goto(url);
   const result = await page.evaluate('(' + script + ')(location.href)') as { owner: string; html: string };
   expect(result.owner).toBe('sample');
+  expect(result).toMatchObject({ challenge: false, login: false });
   expect(result.html).toContain('href="/submission/42"');
   expect(result.html).toContain('href="/contest/7"');
   expect(result.html).toContain('href="?page=2"');
   expect(result.html).not.toContain('skip');
   expect(await page.evaluate('(' + script + ')(location.href+"2")')).toBeNull();
+  await page.goto('https://qoj.ac/challenge');
+  expect(await page.evaluate('(' + script + ')(location.href)')).toMatchObject({ challenge: true, owner: '', html: '' });
+  await page.goto('https://qoj.ac/login');
+  expect(await page.evaluate('(' + script + ')(location.href)')).toMatchObject({ login: true, challenge: false, owner: '', html: '' });
 });

@@ -1,10 +1,14 @@
 expected => {
-  if (location.origin !== 'https://qoj.ac' || document.readyState !== 'complete') return null;
-  if (location.pathname === '/login') return { owner: '', html: '' };
+  if (location.origin !== 'https://qoj.ac') return null;
+  if (/^(Just a moment|请稍候)/.test((document.title || '').trim()) || document.querySelector('#challenge-error-text, #challenge-stage, #cf-challenge-running')) {
+    return { owner: '', html: '', challenge: true, login: false };
+  }
+  if (document.readyState !== 'complete') return null;
+  if (location.pathname === '/login') return { owner: '', html: '', challenge: false, login: true };
   if (location.href !== expected) return null;
   const profile = document.querySelector('[role="tablist"] a.uoj-username[href*="/user/profile/"], .nav-pills a.uoj-username[href*="/user/profile/"]');
   const owner = profile?.pathname.split('/').pop() || '';
-  if (!owner) return { owner: '', html: '' };
+  if (!owner) return { owner: '', html: '', challenge: false, login: false };
 
   // Build fresh markup containing only the supported result fields and paths.
   const output = document.createElement('div');
@@ -56,5 +60,5 @@ expected => {
       }
     }
   }
-  return { owner, html: output.innerHTML };
+  return { owner, html: output.innerHTML, challenge: false, login: false };
 }

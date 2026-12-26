@@ -15,6 +15,9 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 base64 = "0.22"
 ring = "0.17"
+aes = "0.8"
+cbc = "0.1"
+tungstenite = "0.30"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"

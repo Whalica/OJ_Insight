@@ -57,26 +57,15 @@ pub(crate) async fn sync_platform(
             &account.secret,
         );
 
-        let result = if platform == "qoj" && account.secret.trim().is_empty() {
-            super::qoj::fetch(
-                &state.client,
-                &account,
-                full || cursor == 0,
-                cursor,
-                state.qoj_app.as_ref(),
-            )
-            .await
-        } else {
-            super::fetch_platform(
-                &state.client,
-                &account,
-                full || cursor == 0,
-                cursor,
-                &state.data_dir.join("public-cache"),
-            )
-            .await
-        };
-        match result {
+        match super::fetch_platform(
+            &state.client,
+            &account,
+            full || cursor == 0,
+            cursor,
+            &state.data_dir.join("public-cache"),
+        )
+        .await
+        {
             Ok(mut remote) => {
                 partial |= remote.activity_only && platform != "luogu";
                 if remote.ratings.is_none()
@@ -274,6 +263,77 @@ mod tests {
             assert_eq!(status.cached_records, 1);
             assert!(status.last_success.is_none());
         }
+        drop(state);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Real-account check. It reads only this machine's Chrome QOJ session,
+    /// verifies the selected account, runs a full sync, and prints the result.
+    /// Set `OJ_INSIGHT_QOJ_ACCOUNT` to the handle logged in at local Chrome, and
+    /// optionally `OJ_INSIGHT_QOJ_EXPECTED_ACCEPTED`, `OJ_INSIGHT_QOJ_EXPECTED_UNIQUE`
+    /// and `OJ_INSIGHT_QOJ_FORCE_BROWSER=1`. Run it with:
+    /// `cargo test --locked qoj_live_chrome_session_syncs_the_selected_account -- --ignored --nocapture`
+    #[test]
+    #[ignore = "requires a logged-in QOJ session in local Chrome and network access"]
+    fn qoj_live_chrome_session_syncs_the_selected_account() {
+        let account = std::env::var("OJ_INSIGHT_QOJ_ACCOUNT")
+            .expect("set OJ_INSIGHT_QOJ_ACCOUNT to the QOJ handle logged in at Chrome");
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let imported_at = std::time::Instant::now();
+        let cookie = runtime
+            .block_on(super::super::qoj_browser::read_and_verify_qoj_cookie(&account))
+            .expect("read and verify local Chrome QOJ cookies");
+        let import_elapsed = imported_at.elapsed();
+
+        let dir = std::env::temp_dir().join(format!("oji-qoj-live-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let state = AppState::initialize(dir.clone()).unwrap();
+        {
+            let mut conn = state.db.lock().unwrap();
+            db::save_account(&mut conn, "qoj", &account, &cookie).unwrap();
+        }
+        let sync_at = std::time::Instant::now();
+        let force_browser = std::env::var_os("OJ_INSIGHT_QOJ_FORCE_BROWSER").is_some();
+        crate::sync::qoj::FORCE_BROWSER.store(force_browser, std::sync::atomic::Ordering::SeqCst);
+        let result = runtime.block_on(sync_platform(&state, "qoj", true));
+        crate::sync::qoj::FORCE_BROWSER.store(false, std::sync::atomic::Ordering::SeqCst);
+        result.expect("full QOJ sync");
+        let sync_elapsed = sync_at.elapsed();
+        let (rows, problems) = {
+            let conn = state.db.lock().unwrap();
+            let rows: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM submissions WHERE platform='qoj' AND account=?",
+                    [&account],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let problems: i64 = conn
+                .query_row(
+                    "SELECT COUNT(DISTINCT problem_key) FROM submissions WHERE platform='qoj' AND account=?",
+                    [&account],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            (rows, problems)
+        };
+        eprintln!(
+            "live QOJ sync account={account} accepted_submissions={rows} unique_problems={problems} import_ms={} sync_ms={} cookie_bytes={}",
+            import_elapsed.as_millis(),
+            sync_elapsed.as_millis(),
+            cookie.len()
+        );
+        if let Ok(expected) = std::env::var("OJ_INSIGHT_QOJ_EXPECTED_ACCEPTED") {
+            assert_eq!(rows.to_string(), expected, "accepted submission count");
+        }
+        if let Ok(expected) = std::env::var("OJ_INSIGHT_QOJ_EXPECTED_UNIQUE") {
+            assert_eq!(problems.to_string(), expected, "unique solved problem count");
+        }
+        assert!(rows > 0, "expected at least one accepted submission");
+        assert!(problems > 0, "expected at least one solved problem");
         drop(state);
         std::fs::remove_dir_all(dir).unwrap();
     }

@@ -10,7 +10,7 @@ mod training;
 mod xcpc;
 
 use tauri::Manager;
-use sync::qoj_browser::{check_qoj_login, open_qoj_login};
+use sync::qoj_browser::{import_qoj_cookie, open_qoj_login};
 
 use app::state::AppState;
 use commands::accounts::{
@@ -73,8 +73,7 @@ pub fn run() {
             // executable; macOS and Linux use their per-user application data
             // directories because installed application locations may be read-only.
             let root_dir = portable_root_dir(app.handle())?;
-            let mut state = AppState::initialize(root_dir)?;
-            state.qoj_app = Some(app.handle().clone());
+            let state = AppState::initialize(root_dir)?;
             let webview_dir = state.webview_dir.clone();
             let companion_data_dir = state.data_dir.clone();
             app.manage(state);
@@ -102,7 +101,7 @@ pub fn run() {
             get_storage_info,
             get_accounts,
             open_qoj_login,
-            check_qoj_login,
+            import_qoj_cookie,
             get_xcpc_contests,
             save_account,
             save_accounts,

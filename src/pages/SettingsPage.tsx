@@ -35,6 +35,7 @@ export default function SettingsPage({ accounts, timeZone, onTimeZone, preferenc
   const [tab, setTab] = useState<'accounts' | 'personalization' | 'data'>('data');
   const [form, setForm] = useState<AccountMap>(emptyAccounts);
   const [saving, setSaving] = useState(false);
+  const [qojReading, setQojReading] = useState('');
   useEffect(() => {
     const next = emptyAccounts();
     for (const platform of PLATFORM_ORDER) next[platform] = accounts[platform].length ? accounts[platform].map((entry) => ({ ...entry })) : [{ platform, account: '', secret: '' }];
@@ -49,6 +50,16 @@ export default function SettingsPage({ accounts, timeZone, onTimeZone, preferenc
   }));
   const add = (platform: Platform) => setForm((current) => ({ ...current, [platform]: [...current[platform], { platform, account: '', secret: '' }] }));
   const remove = (platform: Platform, index: number) => setForm((current) => { const rows = current[platform].filter((_, row) => row !== index); return { ...current, [platform]: rows.length ? rows : [{ platform, account: '', secret: '' }] }; });
+  const readQojCookie = async (index: number) => {
+    const account = form.qoj[index]?.account.trim();
+    if (!account) return;
+    setQojReading(account);
+    try {
+      const cookie = await api.importQojCookie(account);
+      setForm((current) => ({ ...current, qoj: current.qoj.map((entry, row) => row === index ? { ...entry, secret: cookie } : entry) }));
+      notify(t('已填入 Chrome 中的 QOJ 登录 Cookie，请保存账号。'));
+    } catch (error) { notify(String(error)); } finally { setQojReading(''); }
+  };
   const save = async () => {
     const next = PLATFORM_ORDER.flatMap((platform) => form[platform].filter((entry) => entry.account.trim()));
     for (const platform of PLATFORM_ORDER) {
@@ -63,14 +74,13 @@ export default function SettingsPage({ accounts, timeZone, onTimeZone, preferenc
   const choices = <T extends string>(value: T, items: Array<[T, string]>, changeValue: (value: T) => void) => <div className="preference-choices">{items.map(([key, label]) => <button className={value === key ? 'active' : ''} onClick={() => changeValue(key)} key={key}>{t(label)}</button>)}</div>;
 
   return <>
-    <header className="topbar settings-head"><div><small lang="en">SETTINGS</small><PageTitle title={t('设置')} description={tab === 'data' ? t(DATA_SYNC_HELP) : t('管理平台账号和本机显示偏好。')} /></div>{tab === 'data' && <button className="primary" onClick={() => onSyncAll()} disabled={!!syncing}><RefreshCw size={16} className={syncing ? 'spin' : ''} />{t('同步全部')}</button>}{tab === 'accounts' && <button className="primary" onClick={save} disabled={saving || !!syncing}><Save size={16} />{saving ? t('保存中') : t('保存账号')}</button>}</header>
+    <header className="topbar settings-head"><div><small lang="en">SETTINGS</small><PageTitle title={t('设置')} description={tab === 'data' ? t(DATA_SYNC_HELP) : t('管理平台账号和本机显示偏好。')} /></div>{tab === 'data' && <button className="primary" onClick={() => onSyncAll()} disabled={!!syncing}><RefreshCw size={16} className={syncing ? 'spin' : ''} />{t('同步全部')}</button>}{tab === 'accounts' && <button className="primary" onClick={save} disabled={saving || !!syncing || !!qojReading}><Save size={16} />{saving ? t('保存中') : t('保存账号')}</button>}</header>
     <div className="settings-tabs"><button className={tab === 'data' ? 'active' : ''} onClick={() => setTab('data')}>{t('数据源')}</button><button className={tab === 'accounts' ? 'active' : ''} onClick={() => setTab('accounts')}>{t('账号设置')}</button><button className={tab === 'personalization' ? 'active' : ''} onClick={() => setTab('personalization')}>{t('个性化')}</button></div>
     {tab === 'accounts' ? <><section className="account-panel">{PLATFORM_ORDER.map((platform) => <article className="account-card" key={platform}><div className="account-card-head"><div><PlatformIcon platform={platform} /><div><strong lang="en">{PLATFORM_META[platform].name}</strong><small>{t(PLATFORM_META[platform].accountHint)}</small></div></div><div className="account-card-actions">
-        {platform === 'qoj' && <button type="button" onClick={() => void api.openQojLogin().catch(error => notify(String(error)))}>{t('应用内登录')}</button>}
+        {platform === 'qoj' && <button type="button" onClick={() => void api.openQojLogin().catch(error => notify(String(error)))}>{t('浏览器登录')}</button>}
         <button onClick={() => add(platform)}><Plus size={14} />{t('添加 ID')}</button></div></div><div className="account-inputs">{form[platform]?.map((entry, index) => platform === 'codeforces' ? (() => { const credentials = parseCodeforcesCredentials(entry.secret); return <div className="account-entry account-entry-cf" key={index}><span>{index + 1}</span><input aria-label={`Codeforces ID ${index + 1}`} value={entry.account} onChange={(event) => change(platform, index, 'account', event.target.value)} placeholder={t(PLATFORM_META[platform].accountHint)} /><input aria-label={`Codeforces API Key ${index + 1}`} type="password" value={credentials.apiKey} onChange={(event) => changeCodeforcesCredential(index, 'apiKey', event.target.value)} placeholder={t('API Key（可选）')} autoComplete="off" /><input aria-label={`Codeforces API Secret ${index + 1}`} type="password" value={credentials.apiSecret} onChange={(event) => changeCodeforcesCredential(index, 'apiSecret', event.target.value)} placeholder={t('API Secret（可选）')} autoComplete="off" /><button className="remove-account" onClick={() => remove(platform, index)} aria-label={t('移除账号')}><X size={14} /></button></div>; })() : <div className={`account-entry${PLATFORM_META[platform].secretHint ? '' : ' account-entry-public'}`} key={index}><span>{index + 1}</span><input aria-label={`${PLATFORM_META[platform].name} ID ${index + 1}`} value={entry.account} onChange={(event) => change(platform, index, 'account', event.target.value)} placeholder={t(PLATFORM_META[platform].accountHint)} />{PLATFORM_META[platform].secretHint && <input aria-label={`${PLATFORM_META[platform].name} Cookie ${index + 1}`} type="password" value={entry.secret} onChange={(event) => change(platform, index, 'secret', event.target.value)} placeholder={t(PLATFORM_META[platform].secretHint)} autoComplete="off" />}<button className="remove-account" onClick={() => remove(platform, index)} aria-label={t('移除账号')}><X size={14} /></button></div>)}</div>
-        {platform === 'qoj' && <div className="qoj-login-help"><small>{t('在 QOJ 官网登录后回到这里检查。Cookie 留空时使用应用内登录，同一时间仅支持一个登录账号。')}</small>
-          {form.qoj.filter(entry => entry.account.trim() && !entry.secret.trim()).map((entry, index) =>
-            <button key={index} type="button" onClick={() => void api.checkQojLogin(entry.account.trim()).then(() => notify(t('已确认登录账号，提交页可用。'))).catch(error => notify(String(error)))}>{t('检查登录')} · {entry.account}</button>)}
+        {platform === 'qoj' && <div className="qoj-login-help"><small>{t('在系统默认浏览器登录 QOJ 后，读取 Chrome 中保存的登录 Cookie 并填入。只读取 qoj.ac 的登录 Cookie，不读取密码。')}</small>
+          {form.qoj.map((entry, index) => entry.account.trim() ? <button key={index} type="button" disabled={!!qojReading} onClick={() => void readQojCookie(index)}>{qojReading === entry.account.trim() ? t('读取中') : t('读取浏览器 Cookie')} · {entry.account}</button> : null)}
         </div>}
       </article>)}</section><PersonalInfoImport accounts={PLATFORM_ORDER.flatMap((platform) => form[platform]).filter((entry) => entry.account.trim())} onImported={onSaved} notify={notify} /><PersonalInfoExport accounts={PLATFORM_ORDER.flatMap((platform) => form[platform])} notify={notify} /><DatabaseBackup notify={notify} /></> : tab === 'personalization' ? <section className="preferences-panel">
       <article className="panel preference-card"><div className="preference-heading"><Monitor size={18} /><div><small lang="en">LANGUAGE</small><h2>{t('界面语言')} <span className="language-status">{t('开发中')}</span></h2><p>{t('选择应用界面使用的语言；题目名称、OJ 标签和你的笔记不会翻译。')}</p></div></div></article>

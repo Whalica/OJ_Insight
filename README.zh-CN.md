@@ -46,7 +46,7 @@ OJ Insight 面向算法竞赛选手，汇集 Codeforces、AtCoder、洛谷、牛
 | AtCoder | 逐题 AC、难度与 Algorithm Rating |
 | 洛谷 | 可取得的提交或公开活动、题量与官方难度 |
 | 牛客 | 普通题 AC 与 Tracker 完成记录 |
-| QOJ | 逐题 AC 与 ICPC / CCPC 补题记录；完整提交历史和 QOJ VP 复盘可在「设置 → 账号设置 → QOJ」选择应用内登录，留空 Cookie 并检查登录账号 |
+| QOJ | 逐题 AC 与 ICPC / CCPC 补题记录；完整提交历史和 QOJ VP 复盘可在「设置 → 账号设置 → QOJ」用系统默认浏览器登录，再读取本机 Chrome 保存的 QOJ 登录 Cookie 并保存账号。只读取 qoj.ac 登录 Cookie，不读取密码。自动读取目前支持 macOS 上的 Chrome，仍可手动填写完整 Cookie |
 | LeetCode | 题量与难度；国际站比赛 Rating 在可取得时展示 |
 
 各平台公开的数据范围和接口可能变化。OJ Insight 会标明缺失或受限信息，不把它误写成零或完整记录。

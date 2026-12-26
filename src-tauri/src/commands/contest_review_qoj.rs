@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 fn participation(html: &str, id: &str) -> Result<(String, i64), String> {
     if looks_like_login(html) {
-        return Err("QOJ 登录已失效，请在设置中更新所选账号的 Cookie。".into());
+        return Err("QOJ 登录已失效，请在设置的 QOJ 卡片中重新读取浏览器 Cookie 并保存账号。".into());
     }
     let doc = Html::parse_document(html);
     let path = format!("/contest/{id}");
@@ -156,7 +156,7 @@ pub(super) async fn load(
     include_post: bool,
     with_source: bool,
 ) -> Result<ReviewContest, String> {
-    let mut pages = Pages::new(&state.client, secret, state.qoj_app.as_ref(), account)
+    let mut pages = Pages::new(&state.client, secret, account)
         .map_err(|e| e.message)?;
     let profile = format!(
         "https://qoj.ac/user/profile/{}",
