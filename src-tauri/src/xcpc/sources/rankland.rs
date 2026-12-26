@@ -2,6 +2,42 @@ async fn sync_rankland_ratings(
     client: &Client,
     contests: &mut [XcpcContest],
 ) -> Result<usize, String> {
+    let primary = load_rankland_index(client).await;
+    let mut updated = match &primary {
+        Ok(boards) => fill_from_srk_boards(client, contests, boards, "RankLand", false).await?,
+        Err(_) => 0,
+    };
+    // An unreachable index must not disable the independently hosted mirror.
+    // Avoid fetching its entire tree if there is nothing left to fill.
+    if contests.iter().any(needs_srk_fallback) {
+        match load_srk_collection(client).await {
+            Ok(boards) => {
+                updated +=
+                    fill_from_srk_boards(client, contests, &boards, "SRK Collection", true).await?;
+            }
+            Err(error) => {
+                if let Err(primary_error) = primary {
+                    return Err(format!("{primary_error}；{error}"));
+                }
+            }
+        }
+    }
+    Ok(updated)
+}
+
+fn needs_srk_fallback(contest: &XcpcContest) -> bool {
+    contest
+        .problems
+        .iter()
+        .any(|problem| problem.tier.is_none())
+        && !contest
+            .board_source
+            .as_deref()
+            .unwrap_or_default()
+            .contains("RankLand")
+}
+
+async fn load_rankland_index(client: &Client) -> Result<Vec<RanklandBoard>, String> {
     let index_text = get_text(
         client,
         "https://rl.algoux.cn/api/v2/public/contests",
@@ -49,48 +85,44 @@ async fn sync_rankland_ratings(
             })
         })
         .collect();
-    let mut updated = fill_from_srk_boards(client, contests, &boards, "RankLand", false).await?;
+    Ok(boards)
+}
 
-    // RankLand's public index can lag behind its open-source collection. Read
-    // the collection tree as an independent fallback so newly contributed and
-    // older boards can cover otherwise-unrated contests immediately.
-    if let Ok(tree_text) = get_text(
+async fn load_srk_collection(client: &Client) -> Result<Vec<RanklandBoard>, String> {
+    let tree_text = get_text(
         client,
         "https://api.github.com/repos/algoux/srk-collection/git/trees/master?recursive=1",
         browser_headers(),
     )
     .await
-    {
-        if let Ok(tree) = serde_json::from_str::<serde_json::Value>(&tree_text) {
-            let collection: Vec<_> = tree
-                .get("tree")
-                .and_then(serde_json::Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|item| {
-                    let path = item.get("path")?.as_str()?;
-                    if !path.starts_with("official/")
-                        || !path.ends_with(".srk.json")
-                        || path.to_ascii_lowercase().contains("warmup")
-                    {
-                        return None;
-                    }
-                    Some(RanklandBoard {
-                        uk: path.to_string(),
-                        file_id: String::new(),
-                        direct_url: Some(format!(
-                            "https://raw.githubusercontent.com/algoux/srk-collection/master/{path}"
-                        )),
-                        text: path.replace(['/', '-', '_'], " "),
-                        date: String::new(),
-                    })
-                })
-                .collect();
-            updated +=
-                fill_from_srk_boards(client, contests, &collection, "SRK Collection", true).await?;
-        }
-    }
-    Ok(updated)
+    .map_err(|e| format!("读取 SRK Collection 失败：{e}"))?;
+    let tree = serde_json::from_str::<serde_json::Value>(&tree_text)
+        .map_err(|e| format!("解析 SRK Collection 失败：{e}"))?;
+    let collection: Vec<_> = tree
+        .get("tree")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            let path = item.get("path")?.as_str()?;
+            if !path.starts_with("official/")
+                || !path.ends_with(".srk.json")
+                || path.to_ascii_lowercase().contains("warmup")
+            {
+                return None;
+            }
+            Some(RanklandBoard {
+                uk: path.to_string(),
+                file_id: String::new(),
+                direct_url: Some(format!(
+                    "https://raw.githubusercontent.com/algoux/srk-collection/master/{path}"
+                )),
+                text: path.replace(['/', '-', '_'], " "),
+                date: String::new(),
+            })
+        })
+        .collect();
+    Ok(collection)
 }
 
 async fn fill_from_srk_boards(
@@ -104,18 +136,7 @@ async fn fill_from_srk_boards(
         .iter()
         .enumerate()
         .filter(|(_, contest)| !contest.problems.is_empty())
-        .filter(|(_, contest)| {
-            !fallback_only
-                || (contest
-                    .problems
-                    .iter()
-                    .any(|problem| problem.tier.is_none())
-                    && !contest
-                        .board_source
-                        .as_deref()
-                        .unwrap_or_default()
-                        .contains("RankLand"))
-        })
+        .filter(|(_, contest)| !fallback_only || needs_srk_fallback(contest))
         .filter_map(|(index, contest)| {
             best_rankland_board(contest, boards).map(|board| (index, board.clone()))
         })
@@ -270,7 +291,17 @@ async fn fetch_rankland_stats(
             .ok_or_else(|| "RankLand 榜单缺少下载地址".to_string())?
             .to_string()
     };
-    let srk_text = get_text(client, &file_url, browser_headers())
+    // Full SRK files can be several MiB. Give only these downloads a longer
+    // deadline, keeping the shared deadline for ordinary metadata and indexes.
+    let srk_text = client
+        .get(&file_url)
+        .headers(browser_headers())
+        .timeout(std::time::Duration::from_secs(90))
+        .send()
+        .await
+        .and_then(|r| r.error_for_status())
+        .map_err(|e| e.to_string())?
+        .text()
         .await
         .map_err(|e| e.to_string())?;
     let srk: serde_json::Value = serde_json::from_str(&srk_text).map_err(|e| e.to_string())?;

@@ -8,7 +8,7 @@ pub(crate) async fn sync_platform(
     platform: &str,
     full: bool,
 ) -> Result<SyncResult, String> {
-    let _operation = state.operations.enter()?;
+    let _operation = state.operations.enter_sync(platform)?;
     let accounts = {
         let conn = state.db.lock().map_err(|_| "数据库锁异常".to_string())?;
         db::get_accounts(&conn)?
@@ -29,6 +29,7 @@ pub(crate) async fn sync_platform(
     let mut succeeded = 0;
     let mut partial = false;
     let mut failures = Vec::new();
+    let mut auth_failures = 0;
     let mut advisories = Vec::new();
 
     for account in accounts {
@@ -130,6 +131,7 @@ pub(crate) async fn sync_platform(
                 let conn = state.db.lock().map_err(|_| "数据库锁异常".to_string())?;
                 let _ =
                     db::mark_failed(&conn, platform, &account.account, &err.status, &err.message);
+                auth_failures += usize::from(err.status == "auth_required");
                 failures.push(format!("{}：{}", account.account, err.message));
                 log_event(
                     &state.log_dir,
@@ -143,10 +145,15 @@ pub(crate) async fn sync_platform(
 
     if succeeded == 0 {
         let message = failures.join("；");
+        let status = if auth_failures == failures.len() {
+            "auth_required"
+        } else {
+            "error"
+        };
         let conn = state.db.lock().map_err(|_| "数据库锁异常".to_string())?;
         conn.execute(
-            "UPDATE sync_state SET status='error',message=? WHERE platform=?",
-            rusqlite::params![message, platform],
+            "UPDATE sync_state SET status=?,message=? WHERE platform=?",
+            rusqlite::params![status, message, platform],
         )
         .map_err(|e| e.to_string())?;
         return Err(message);
@@ -164,10 +171,14 @@ pub(crate) async fn sync_platform(
     };
     let mut units = Vec::new();
     if activity_added > 0 || activity_updated > 0 || platform == "luogu" {
-        units.push(format!("公开活动计数增加 {activity_added}，调整 {activity_updated}"));
+        units.push(format!(
+            "公开活动计数增加 {activity_added}，调整 {activity_updated}"
+        ));
     }
     if records_added > 0 || records_updated > 0 || units.is_empty() {
-        units.push(format!("逐题记录新增 {records_added}，更新 {records_updated}"));
+        units.push(format!(
+            "逐题记录新增 {records_added}，更新 {records_updated}"
+        ));
     }
     let mut message = format!("同步成功 · {}{suffix}", units.join("；"));
     for detail in failures.iter().chain(advisories.iter()) {
@@ -219,4 +230,40 @@ pub(crate) async fn sync_all(state: &AppState) -> Result<Vec<SyncResult>, String
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn qoj_without_login_preserves_auth_status_and_cached_records() {
+        let dir = std::env::temp_dir().join(format!("oji-qoj-sync-{}", std::process::id()));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let state = AppState::initialize(dir.clone()).unwrap();
+        {
+            let mut conn = state.db.lock().unwrap();
+            db::save_account(&mut conn, "qoj", "sample", "").unwrap();
+            conn.execute("INSERT INTO submissions(platform,account,submission_id,problem_key,problem_id,problem_name,problem_url,epoch_second,language) VALUES('qoj','sample','1','1','1','A','',1,'')", []).unwrap();
+        }
+        for full in [false, true] {
+            assert!(runtime
+                .block_on(sync_platform(&state, "qoj", full))
+                .is_err());
+            let conn = state.db.lock().unwrap();
+            let status = db::statuses(&conn)
+                .unwrap()
+                .into_iter()
+                .find(|s| s.platform == "qoj")
+                .unwrap();
+            assert_eq!(status.status, "auth_required");
+            assert_eq!(status.cached_records, 1);
+            assert!(status.last_success.is_none());
+        }
+        drop(state);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

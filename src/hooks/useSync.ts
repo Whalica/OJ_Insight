@@ -49,29 +49,38 @@ export function useSync(options: UseSyncOptions) {
     let failed = 0;
     let changedPlatforms = 0;
     const problems: string[] = [];
+    const pending = configured.entries();
+    let statuses = Promise.resolve();
     setSyncProgress({ done, total: configured.length, partial, failed });
-    try {
-      for (const platform of configured) {
+    // Two workers share one iterator. Same-platform accounts stay sequential
+    // in Rust, including provider-specific delays and pagination.
+    const worker = async () => {
+      for (const [index, platform] of pending) {
         try {
           const result = await api.syncPlatform(platform);
           if (result.inserted > 0 || result.updated > 0) changedPlatforms += 1;
           if (result.partial || result.status === 'warning') {
             partial += 1;
-            problems.push(`${PLATFORM_META[platform].name}：${result.message}`);
+            problems[index] = `${PLATFORM_META[platform].name}：${result.message}`;
           } else if (result.status !== 'ok') {
             failed += 1;
-            problems.push(`${PLATFORM_META[platform].name}：${result.message}`);
+            problems[index] = `${PLATFORM_META[platform].name}：${result.message}`;
           }
         } catch (error) {
           failed += 1;
-          problems.push(`${PLATFORM_META[platform].name}：${String(error)}`);
+          problems[index] = `${PLATFORM_META[platform].name}：${String(error)}`;
         }
         done += 1;
         setSyncProgress({ done, total: configured.length, partial, failed });
-        await loadStatuses();
+        // Serialize intermediate reads so stale responses cannot overwrite newer ones.
+        if (done < configured.length) statuses = statuses.then(loadStatuses).catch(() => {});
       }
+    };
+    try {
+      await Promise.all([worker(), worker()]);
+      await statuses;
       if (!automatic || changedPlatforms > 0 || partial > 0 || failed > 0) {
-        notify(configured.length ? `同步完成：${configured.length - partial - failed} 个平台成功，${changedPlatforms} 个平台有新增或更新，部分可用 ${partial}，失败 ${failed}${problems.length ? `；${problems.join('；')}` : ''}` : '还没有配置账号，请先到设置页填写');
+        notify(configured.length ? `同步完成：${configured.length - partial - failed} 个平台成功，${changedPlatforms} 个平台有新增或更新，部分可用 ${partial}，失败 ${failed}${problems.length ? `；${problems.filter(Boolean).join('；')}` : ''}` : '还没有配置账号，请先到设置页填写');
       }
       await Promise.all([loadSnapshot(true), loadStatuses()]);
     } finally {

@@ -221,60 +221,45 @@ pub fn snapshot(
             last_success: None,
             cached_records: 0,
         });
-        let daily = load_daily(
+        let mut daily = BTreeMap::new();
+        load_daily(
             conn,
             p,
-            metric,
-            start_day,
-            end_day,
             platform_account_filter,
             platform_source_filter,
             time_zone,
+            &mut daily,
         )?;
         if !activity_only || metric == "activity" {
             metric_available = true;
         }
-        for (day, count) in &daily {
-            *combined.entry(day.clone()).or_default() += *count;
-        }
-        let first = load_daily(
-            conn,
-            p,
-            "first_ac",
-            start_day,
-            end_day,
-            platform_account_filter,
-            platform_source_filter,
-            time_zone,
-        )?;
-        solved_range += first.iter().map(|x| x.1).sum::<i64>();
-        let acs = load_daily(
-            conn,
-            p,
-            "accepted_submissions",
-            start_day,
-            end_day,
-            platform_account_filter,
-            platform_source_filter,
-            time_zone,
-        )?;
-        ac_sub_range += acs.iter().map(|x| x.1).sum::<i64>();
-        let active_days = daily.iter().filter(|x| x.1 > 0).count() as i64;
         let today_key = day_in_time_zone(Utc::now().timestamp(), time_zone);
-        let today_metric = if activity_only { "activity" } else { "daily_unique" };
-        let today_count = load_daily(
-            conn,
-            p,
-            today_metric,
-            Some(&today_key),
-            Some(&today_key),
-            platform_account_filter,
-            platform_source_filter,
-            time_zone,
-        )?
-        .first()
-        .map(|item| item.1)
-        .unwrap_or(0);
+        let today_count = daily.get(&today_key).map_or(0, |counts| {
+            if activity_only { counts.activity } else { counts.unique }
+        });
+        let mut active_days = 0;
+        for (day, counts) in daily {
+            *career_daily.entry(day.clone()).or_default() += counts.activity;
+            if day.as_str() < start_day.unwrap_or("0000-00-00")
+                || day.as_str() > end_day.unwrap_or("9999-99-99")
+            {
+                continue;
+            }
+            solved_range += counts.first;
+            ac_sub_range += counts.submissions;
+            // Keep absent metrics absent, including aggregate-only days.
+            let value = match metric {
+                "activity" => counts.activity,
+                "first_ac" if counts.first > 0 => counts.first,
+                "daily_unique" if counts.unique > 0 => counts.unique,
+                "accepted_submissions" if counts.submissions > 0 => counts.submissions,
+                _ => continue,
+            };
+            if value > 0 {
+                active_days += 1;
+            }
+            *combined.entry(day).or_default() += value;
+        }
         let solved_lifetime =
             platform_solved_lifetime(conn, p, platform_account_filter, platform_source_filter);
         let account_value = platform_account_filter.unwrap_or("");
@@ -288,18 +273,6 @@ pub fn snapshot(
             .unwrap_or(0);
         career_solved += solved_lifetime.unwrap_or(0);
         career_ac_sub += ac_lifetime;
-        for (day, count) in load_daily(
-            conn,
-            p,
-            "activity",
-            None,
-            None,
-            platform_account_filter,
-            platform_source_filter,
-            time_zone,
-        )? {
-            *career_daily.entry(day).or_default() += count;
-        }
         platforms.push(PlatformSummary {
             platform: p.into(),
             account,
@@ -434,18 +407,24 @@ fn stats_for_map(
     }
 }
 
+#[derive(Default)]
+struct DailyCounts {
+    first: i64,
+    unique: i64,
+    submissions: i64,
+    activity: i64,
+}
+
+// Read the complete timeline once per account. First AC must be decided
+// before filtering the date range, and deduplication never crosses accounts.
 fn load_daily(
     conn: &Connection,
     p: &str,
-    metric: &str,
-    start: Option<&str>,
-    end: Option<&str>,
     account: Option<&str>,
     source: Option<&str>,
     time_zone: &str,
-) -> Result<Vec<(String, i64)>, String> {
-    let s = start.unwrap_or("0000-00-00");
-    let e = end.unwrap_or("9999-99-99");
+    out: &mut BTreeMap<String, DailyCounts>,
+) -> Result<(), String> {
     if account.is_none() {
         let mut stmt = conn
             .prepare(
@@ -460,32 +439,17 @@ fn load_daily(
             accounts.push(row.map_err(|e| e.to_string())?);
         }
         if !accounts.is_empty() {
-            let mut combined = BTreeMap::new();
             for account in &accounts {
-                for (day, count) in load_daily(
-                    conn,
-                    p,
-                    metric,
-                    start,
-                    end,
-                    Some(account),
-                    source,
-                    time_zone,
-                )? {
-                    *combined.entry(day).or_default() += count;
-                }
+                load_daily(conn, p, Some(account), source, time_zone, out)?;
             }
-            return Ok(combined.into_iter().collect());
+            return Ok(());
         }
     }
     if platform_activity_only(conn, p, account) {
-        if metric != "activity" {
-            return Ok(Vec::new());
-        }
         let account = account.unwrap_or("");
         let mut stmt=conn.prepare("SELECT day,epoch_second,count FROM daily_aggregates_accounts WHERE platform=? AND metric=? AND (?='' OR account=?) ORDER BY day").map_err(|e|e.to_string())?;
         let rows = stmt
-            .query_map(params![p, metric, account, account], |r| {
+            .query_map(params![p, "activity", account, account], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, Option<i64>>(1)?,
@@ -493,17 +457,14 @@ fn load_daily(
                 ))
             })
             .map_err(|e| e.to_string())?;
-        let mut out = BTreeMap::new();
         for row in rows {
             let (source_day, epoch, count) = row.map_err(|e| e.to_string())?;
             let day = epoch
                 .map(|value| day_in_time_zone(value, time_zone))
                 .unwrap_or(source_day);
-            if day.as_str() >= s && day.as_str() <= e {
-                *out.entry(day).or_default() += count;
-            }
+            out.entry(day).or_default().activity += count;
         }
-        return Ok(out.into_iter().collect());
+        return Ok(());
     }
     let account = account.unwrap_or("");
     let source = source.unwrap_or("");
@@ -519,30 +480,21 @@ fn load_daily(
         .map_err(|e| e.to_string())?;
     let mut first_seen = HashSet::new();
     let mut daily_seen = HashSet::new();
-    let mut first = BTreeMap::new();
-    let mut unique = BTreeMap::new();
-    let mut subs = BTreeMap::new();
     for row in rows {
         let (problem, ts, source_day) = row.map_err(|e| e.to_string())?;
         let day = source_day.unwrap_or_else(|| day_in_time_zone(ts, time_zone));
-        *subs.entry(day.clone()).or_default() += 1;
-        if daily_seen.insert(format!("{day}\0{problem}")) {
-            *unique.entry(day.clone()).or_default() += 1;
+        let is_unique = daily_seen.insert(format!("{day}\0{problem}"));
+        let counts = out.entry(day).or_default();
+        counts.submissions += 1;
+        counts.activity += 1;
+        if is_unique {
+            counts.unique += 1;
         }
         if first_seen.insert(problem) {
-            *first.entry(day).or_default() += 1;
+            counts.first += 1;
         }
     }
-    let chosen = match metric {
-        "first_ac" => first,
-        "daily_unique" => unique,
-        "accepted_submissions" | "activity" => subs,
-        _ => BTreeMap::new(),
-    };
-    Ok(chosen
-        .into_iter()
-        .filter(|(day, _)| day.as_str() >= s && day.as_str() <= e)
-        .collect())
+    Ok(())
 }
 
 fn load_recent(

@@ -121,7 +121,7 @@ export default function XcpcTrackerPage({ syncing, onSync, onOpenSettings, notif
   const filtered = useMemo(() => {
     const keyword = query.trim().toLowerCase();
     return contests.filter((contest) => {
-      const haystack = `${contest.name} ${contest.shortName} ${contest.site} ${contest.year}`.toLowerCase();
+      const haystack = keyword && `${contest.name} ${contest.shortName} ${contest.site} ${contest.year}`.toLowerCase();
       return (!keyword || haystack.includes(keyword)) &&
         (series === 'all' || contest.series.includes(series)) &&
         (!selectedStages.length || selectedStages.includes(contest.stage)) &&
@@ -142,13 +142,23 @@ export default function XcpcTrackerPage({ syncing, onSync, onOpenSettings, notif
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const visible = filtered.slice((Math.min(page, pageCount) - 1) * pageSize, Math.min(page, pageCount) * pageSize);
   const widestVisibleContest = Math.max(1, ...visible.map((contest) => displayedProblems(contest).length));
-  const solvedContests = filtered.filter((contest) => {
-    const problems = displayedProblems(contest);
-    return problems.length > 0 && problems.every((problem) => problem.solved);
-  }).length;
-  const solvedProblems = filtered.reduce((sum, contest) => sum + displayedProblems(contest).filter((problem) => problem.solved).length, 0);
-  const totalProblems = filtered.reduce((sum, contest) => sum + displayedProblems(contest).length, 0);
-  const ratedContests = filtered.filter((contest) => contest.boardSource).length;
+  const { solvedContests, solvedProblems, totalProblems, ratedContests } = useMemo(() => {
+    const totals = { solvedContests: 0, solvedProblems: 0, totalProblems: 0, ratedContests: 0 };
+    for (const contest of filtered) {
+      if (contest.boardSource) totals.ratedContests++;
+      let total = 0;
+      let solved = 0;
+      for (const problem of contest.problems) {
+        if (selectedTiers.length && (!problem.tier || !selectedTiers.includes(problem.tier))) continue;
+        total++;
+        if (problem.solved) solved++;
+      }
+      totals.totalProblems += total;
+      totals.solvedProblems += solved;
+      if (total && solved === total) totals.solvedContests++;
+    }
+    return totals;
+  }, [filtered, selectedTiers]);
   const knowledge = useMemo<KnowledgeBucket[]>(() => buildKnowledgeProfile('qoj', contests.flatMap((contest) => contest.problems)), [contests]);
   const activeFilterCount = [selectedStages, selectedYears, selectedSites, selectedProgress, selectedTiers].filter((values) => values.length > 0).length;
 
@@ -197,7 +207,7 @@ export default function XcpcTrackerPage({ syncing, onSync, onOpenSettings, notif
     <header className="topbar xcpc-topbar">
       <div><small lang="en">ICPC / CCPC · CONTEST TRACKER</small><PageTitle title="ICPC / CCPC Tracker" description="浏览 ICPC、CCPC 与省赛题集，追踪 QOJ 补题进度。" lang="en" /><button className="xcpc-action xcpc-tag-source" title="题目标签数据整理自 xcpcrating，点击打开 GitHub 仓库" onClick={() => void api.openExternal('https://github.com/Hei-MaoM/xcpcrating')}><Github size={13} />ICPC/CCPC 题目标签来源：xcpcrating</button></div>
       <div className="xcpc-top-actions">
-        <button className="xcpc-action credential-help" onClick={onOpenSettings}><KeyRound size={13} />配置 QOJ Cookie</button>
+        <button className="xcpc-action credential-help" onClick={onOpenSettings}><KeyRound size={13} />QOJ 账号设置</button>
         <button className="xcpc-action" disabled={catalogLoading} onClick={() => void updateCatalog()}><RefreshCw className={catalogLoading ? 'spin' : ''} size={13} />{catalogLoading ? '更新赛事数据中' : '更新赛事数据'}</button>
         <button className="xcpc-action primary" disabled={syncing} onClick={async () => { await onSync(); await loadCatalog(); }}><RefreshCw className={syncing ? 'spin' : ''} size={13} />{syncing ? '同步中' : '同步 QOJ'}</button>
       </div>

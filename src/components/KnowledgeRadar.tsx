@@ -42,7 +42,7 @@ export default function KnowledgeRadar({ data, selectedPlatform }: { data: Knowl
   const displayRows = rows;
   const grid = [25, 50, 75, 100].map((value) => points(displayRows, value));
   const shape = points(displayRows, (item) => item.count > 0 ? item.score : 50);
-  const description = active === 'overview' ? '综合各 OJ 的稳健代表难度；题量只提高可信度，不再直接把分数堆到 100。' : active === 'codeforces' ? '近期 Rating 提供绝对水平，各方向 P75 难度显示相对个人强弱；比赛类型、时间和证据量共同决定可信度。' : active === 'qoj' ? '按已 AC 的独立 QOJ 题目、标签权重与奖牌档次的平均难度估计相对优势；少量证据会向 50 分靠拢。无证据方向仅以中性半径补齐轮廓，分数显示为「—」。' : '以各方向 P75 难度估算，题量只决定结果向个人整体水平靠拢的程度。';
+  const description = active === 'overview' ? '按各平台的代表难度综合评分，题量只影响可信度。' : active === 'codeforces' ? '近期 Rating 提供绝对水平，各方向 P75 难度显示相对个人强弱；比赛类型、时间和证据量共同决定可信度。' : active === 'qoj' ? '按已 AC 的独立 QOJ 题目、标签权重与奖牌档次的平均难度估计相对优势；少量证据会向 50 分靠拢。无证据方向仅以中性半径补齐轮廓，分数显示为「—」。' : '以各方向 P75 难度估算，题量只决定结果向个人整体水平靠拢的程度。';
   return <section className="panel knowledge-panel">
     <KnowledgeHeader label={LABELS[active]} description={description} />
     {!preferred && <div className="knowledge-tabs"><button aria-label="总览" aria-pressed={active === 'overview'} className={active === 'overview' ? 'active' : ''} onClick={() => setActive('overview')}><i className="overview" />总览</button>{available.map((platform) => <button aria-label={LABELS[platform]} aria-pressed={active === platform} className={active === platform ? 'active' : ''} onClick={() => setActive(platform)} key={platform}><i style={{ background: PLATFORM_META[platform].accent }} /><strong>{LABELS[platform]}</strong></button>)}</div>}

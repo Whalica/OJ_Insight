@@ -1,3 +1,5 @@
+const QOJ_CONCURRENCY: usize = 8;
+
 async fn fetch_catalog(client: &Client, cookie: &str) -> Result<Vec<XcpcContest>, String> {
     let mut contests = HashMap::<String, XcpcContest>::new();
     let mut queue = VecDeque::new();
@@ -5,39 +7,35 @@ async fn fetch_catalog(client: &Client, cookie: &str) -> Result<Vec<XcpcContest>
     for (id, depth) in ROOT_CATEGORIES {
         queue.push_back((id.to_string(), depth));
     }
-    while !queue.is_empty() {
-        let mut batch = Vec::new();
-        while let Some((category_id, depth)) = queue.pop_front() {
-            if visited.insert(category_id.clone()) {
-                batch.push((category_id, depth));
+    let mut tasks = tokio::task::JoinSet::new();
+    loop {
+        while tasks.len() < QOJ_CONCURRENCY {
+            let Some((category_id, depth)) = queue.pop_front() else {
+                break;
+            };
+            if !visited.insert(category_id.clone()) {
+                continue;
             }
+            let client = client.clone();
+            let cookie = cookie.to_string();
+            tasks.spawn(async move {
+                let url = format!("https://qoj.ac/category/{category_id}");
+                let html = get_text(&client, &url, with_cookie(browser_headers(), &cookie))
+                    .await
+                    .map_err(|e| format!("更新 ICPC/CCPC 目录失败：{e}"))?;
+                Ok::<_, String>((depth, parse_category(&html)))
+            });
         }
-        for chunk in batch.chunks(8) {
-            let mut tasks = tokio::task::JoinSet::new();
-            for (category_id, depth) in chunk.iter().cloned() {
-                let client = client.clone();
-                let cookie = cookie.to_string();
-                tasks.spawn(async move {
-                    let url = format!("https://qoj.ac/category/{category_id}");
-                    let html = get_text(&client, &url, with_cookie(browser_headers(), &cookie))
-                        .await
-                        .map_err(|e| format!("更新 ICPC/CCPC 目录失败：{e}"))?;
-                    Ok::<_, String>((depth, parse_category(&html)))
-                });
-            }
-            while let Some(result) = tasks.join_next().await {
-                let (depth, page) =
-                    result.map_err(|e| format!("更新 ICPC/CCPC 目录任务失败：{e}"))??;
-                for contest in page.contests {
-                    contests.entry(contest.id.clone()).or_insert(contest);
-                }
-                if depth > 0 {
-                    for child in page.child_categories {
-                        if !visited.contains(&child) {
-                            queue.push_back((child, depth - 1));
-                        }
-                    }
-                }
+        let Some(result) = tasks.join_next().await else {
+            break;
+        };
+        let (depth, page) = result.map_err(|e| format!("更新 ICPC/CCPC 目录任务失败：{e}"))??;
+        for contest in page.contests {
+            contests.entry(contest.id.clone()).or_insert(contest);
+        }
+        if depth > 0 {
+            for child in page.child_categories {
+                queue.push_back((child, depth - 1));
             }
         }
     }
@@ -67,9 +65,13 @@ async fn enrich_contest_problems(client: &Client, cookie: &str, contests: &mut [
         .filter(|(_, contest)| contest_needs_problem_details(contest))
         .map(|(index, contest)| (index, contest.id.clone()))
         .collect();
-    for chunk in missing.chunks(8) {
-        let mut tasks = tokio::task::JoinSet::new();
-        for (index, contest_id) in chunk.iter().cloned() {
+    let mut missing = missing.into_iter();
+    let mut tasks = tokio::task::JoinSet::new();
+    loop {
+        while tasks.len() < QOJ_CONCURRENCY {
+            let Some((index, contest_id)) = missing.next() else {
+                break;
+            };
             let client = client.clone();
             let cookie = cookie.to_string();
             tasks.spawn(async move {
@@ -78,29 +80,29 @@ async fn enrich_contest_problems(client: &Client, cookie: &str, contests: &mut [
                 Ok::<_, String>((index, problems))
             });
         }
-        while let Some(result) = tasks.join_next().await {
-            if let Ok(Ok((index, problems))) = result {
-                if !problems.is_empty() {
-                    let previous: HashMap<_, _> = contests[index]
-                        .problems
-                        .iter()
-                        .map(|problem| (problem.problem_id.clone(), problem.clone()))
-                        .collect();
-                    contests[index].problems = problems
-                        .into_iter()
-                        .map(|mut problem| {
-                            if let Some(old) = previous.get(&problem.problem_id) {
-                                problem.tier = old.tier.clone();
-                                problem.accepted_teams = old.accepted_teams;
-                                problem.total_teams = old.total_teams;
-                                problem.solved = old.solved;
-                            }
-                            problem
-                        })
-                        .collect();
-                }
+        let Some(result) = tasks.join_next().await else {
+            break;
+        };
+        let Ok(Ok((index, mut problems))) = result else {
+            continue;
+        };
+        if problems.is_empty() {
+            continue;
+        }
+        let previous: HashMap<_, _> = contests[index]
+            .problems
+            .iter()
+            .map(|problem| (problem.problem_id.as_str(), problem))
+            .collect();
+        for problem in &mut problems {
+            if let Some(old) = previous.get(problem.problem_id.as_str()) {
+                problem.tier = old.tier.clone();
+                problem.accepted_teams = old.accepted_teams;
+                problem.total_teams = old.total_teams;
+                problem.solved = old.solved;
             }
         }
+        contests[index].problems = problems;
     }
 }
 
@@ -520,10 +522,13 @@ fn explicit_problem_label(raw: &str, position: usize) -> Option<(String, String)
     // A prefix is a problem label only when it agrees with the position in the
     // contest. This keeps real titles such as "MOD. Modular" and "GG: Game"
     // intact instead of trying to maintain a fragile list of exceptions.
-    let label_re = Regex::new(
-        r"(?i)^(?:(?:problem\s+([a-z]+)(?:\s*[.．:：]\s*|\s+))|(?:([a-z]+)\s*[.．:：]\s*))(.+)$",
-    )
-    .unwrap();
+    static LABEL: OnceLock<Regex> = OnceLock::new();
+    let label_re = LABEL.get_or_init(|| {
+        Regex::new(
+            r"(?i)^(?:(?:problem\s+([a-z]+)(?:\s*[.．:：]\s*|\s+))|(?:([a-z]+)\s*[.．:：]\s*))(.+)$",
+        )
+        .unwrap()
+    });
     let capture = label_re.captures(&text)?;
     let label = capture.get(1).or_else(|| capture.get(2))?.as_str();
     if !label.eq_ignore_ascii_case(&expected) {
