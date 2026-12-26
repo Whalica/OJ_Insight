@@ -178,7 +178,10 @@ select:focus-visible { outline: 2px solid color-mix(in srgb,var(--accent) 45%,tr
 .review-post-option>input:checked+i { border-color: var(--accent); background: color-mix(in srgb,var(--accent) 35%,var(--input)); }
 .review-post-option>input:checked+i::after { transform: translateX(15px); background: var(--text); }
 .review-post-option>input:focus-visible+i { outline: 2px solid var(--focus); outline-offset: 2px; }
-.review-post-option>span { display: grid; gap: 2px; }
+.qoj-vp-review .review-stats { grid-template-columns: 1fr 1fr minmax(114px, 1.4fr); }
+.qoj-vp-review .review-preview>header { flex-wrap: wrap; }
+.qoj-vp-review .review-fields { grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr); }
+.review-form .review-post-option>span { display: grid; gap: 2px; }
 .review-post-option strong { font-size: var(--font-small); }
 .review-post-option small { color: var(--muted); font-size: var(--font-meta); font-weight: 400; }
 .review-check { width: 100%; justify-content: center; }

@@ -13,7 +13,9 @@ mod leetcode;
 mod luogu;
 mod metadata_cache;
 mod nowcoder;
-mod qoj;
+pub(crate) mod qoj;
+pub(crate) mod qoj_browser;
+pub(crate) mod qoj_cookie;
 pub(crate) mod service;
 pub(crate) mod relationships;
 

@@ -105,3 +105,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   :root[data-font-size="xlarge"] .rating-layout { grid-template-columns: 1fr; }
   .recent-list article { grid-template-columns: 42px minmax(0,1fr) 165px max-content; }
 }
+
+.qoj-login-help { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.qoj-login-help small { color: var(--muted); line-height: 1.5; flex: 1 1 190px; }
+.qoj-login-help button { font-size: 12px; max-width: 100%; overflow-wrap: anywhere; }

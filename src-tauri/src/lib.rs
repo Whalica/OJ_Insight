@@ -10,6 +10,7 @@ mod training;
 mod xcpc;
 
 use tauri::Manager;
+use sync::qoj_browser::{import_qoj_cookie, open_qoj_login};
 
 use app::state::AppState;
 use commands::accounts::{
@@ -99,6 +100,8 @@ pub fn run() {
             delete_solve_record,
             get_storage_info,
             get_accounts,
+            open_qoj_login,
+            import_qoj_cookie,
             get_xcpc_contests,
             save_account,
             save_accounts,

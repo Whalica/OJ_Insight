@@ -29,6 +29,7 @@ pub(crate) async fn sync_platform(
     let mut succeeded = 0;
     let mut partial = false;
     let mut failures = Vec::new();
+    let mut auth_failures = 0;
     let mut advisories = Vec::new();
 
     for account in accounts {
@@ -130,6 +131,7 @@ pub(crate) async fn sync_platform(
                 let conn = state.db.lock().map_err(|_| "数据库锁异常".to_string())?;
                 let _ =
                     db::mark_failed(&conn, platform, &account.account, &err.status, &err.message);
+                auth_failures += usize::from(err.status == "auth_required");
                 failures.push(format!("{}：{}", account.account, err.message));
                 log_event(
                     &state.log_dir,
@@ -143,10 +145,15 @@ pub(crate) async fn sync_platform(
 
     if succeeded == 0 {
         let message = failures.join("；");
+        let status = if auth_failures == failures.len() {
+            "auth_required"
+        } else {
+            "error"
+        };
         let conn = state.db.lock().map_err(|_| "数据库锁异常".to_string())?;
         conn.execute(
-            "UPDATE sync_state SET status='error',message=? WHERE platform=?",
-            rusqlite::params![message, platform],
+            "UPDATE sync_state SET status=?,message=? WHERE platform=?",
+            rusqlite::params![status, message, platform],
         )
         .map_err(|e| e.to_string())?;
         return Err(message);
@@ -164,10 +171,14 @@ pub(crate) async fn sync_platform(
     };
     let mut units = Vec::new();
     if activity_added > 0 || activity_updated > 0 || platform == "luogu" {
-        units.push(format!("公开活动计数增加 {activity_added}，调整 {activity_updated}"));
+        units.push(format!(
+            "公开活动计数增加 {activity_added}，调整 {activity_updated}"
+        ));
     }
     if records_added > 0 || records_updated > 0 || units.is_empty() {
-        units.push(format!("逐题记录新增 {records_added}，更新 {records_updated}"));
+        units.push(format!(
+            "逐题记录新增 {records_added}，更新 {records_updated}"
+        ));
     }
     let mut message = format!("同步成功 · {}{suffix}", units.join("；"));
     for detail in failures.iter().chain(advisories.iter()) {
@@ -219,4 +230,111 @@ pub(crate) async fn sync_all(state: &AppState) -> Result<Vec<SyncResult>, String
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn qoj_without_login_preserves_auth_status_and_cached_records() {
+        let dir = std::env::temp_dir().join(format!("oji-qoj-sync-{}", std::process::id()));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let state = AppState::initialize(dir.clone()).unwrap();
+        {
+            let mut conn = state.db.lock().unwrap();
+            db::save_account(&mut conn, "qoj", "sample", "").unwrap();
+            conn.execute("INSERT INTO submissions(platform,account,submission_id,problem_key,problem_id,problem_name,problem_url,epoch_second,language) VALUES('qoj','sample','1','1','1','A','',1,'')", []).unwrap();
+        }
+        for full in [false, true] {
+            assert!(runtime
+                .block_on(sync_platform(&state, "qoj", full))
+                .is_err());
+            let conn = state.db.lock().unwrap();
+            let status = db::statuses(&conn)
+                .unwrap()
+                .into_iter()
+                .find(|s| s.platform == "qoj")
+                .unwrap();
+            assert_eq!(status.status, "auth_required");
+            assert_eq!(status.cached_records, 1);
+            assert!(status.last_success.is_none());
+        }
+        drop(state);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Real-account check. It reads only this machine's Chrome QOJ session,
+    /// verifies the selected account, runs a full sync, and prints the result.
+    /// Set `OJ_INSIGHT_QOJ_ACCOUNT` to the handle logged in at local Chrome, and
+    /// optionally `OJ_INSIGHT_QOJ_EXPECTED_ACCEPTED`, `OJ_INSIGHT_QOJ_EXPECTED_UNIQUE`
+    /// and `OJ_INSIGHT_QOJ_FORCE_BROWSER=1`. Run it with:
+    /// `cargo test --locked qoj_live_chrome_session_syncs_the_selected_account -- --ignored --nocapture`
+    #[test]
+    #[ignore = "requires a logged-in QOJ session in local Chrome and network access"]
+    fn qoj_live_chrome_session_syncs_the_selected_account() {
+        let account = std::env::var("OJ_INSIGHT_QOJ_ACCOUNT")
+            .expect("set OJ_INSIGHT_QOJ_ACCOUNT to the QOJ handle logged in at Chrome");
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let imported_at = std::time::Instant::now();
+        let cookie = runtime
+            .block_on(super::super::qoj_browser::read_and_verify_qoj_cookie(&account))
+            .expect("read and verify local Chrome QOJ cookies");
+        let import_elapsed = imported_at.elapsed();
+
+        let dir = std::env::temp_dir().join(format!("oji-qoj-live-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let state = AppState::initialize(dir.clone()).unwrap();
+        {
+            let mut conn = state.db.lock().unwrap();
+            db::save_account(&mut conn, "qoj", &account, &cookie).unwrap();
+        }
+        let sync_at = std::time::Instant::now();
+        let force_browser = std::env::var_os("OJ_INSIGHT_QOJ_FORCE_BROWSER").is_some();
+        crate::sync::qoj::FORCE_BROWSER.store(force_browser, std::sync::atomic::Ordering::SeqCst);
+        let result = runtime.block_on(sync_platform(&state, "qoj", true));
+        crate::sync::qoj::FORCE_BROWSER.store(false, std::sync::atomic::Ordering::SeqCst);
+        result.expect("full QOJ sync");
+        let sync_elapsed = sync_at.elapsed();
+        let (rows, problems) = {
+            let conn = state.db.lock().unwrap();
+            let rows: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM submissions WHERE platform='qoj' AND account=?",
+                    [&account],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let problems: i64 = conn
+                .query_row(
+                    "SELECT COUNT(DISTINCT problem_key) FROM submissions WHERE platform='qoj' AND account=?",
+                    [&account],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            (rows, problems)
+        };
+        eprintln!(
+            "live QOJ sync account={account} accepted_submissions={rows} unique_problems={problems} import_ms={} sync_ms={} cookie_bytes={}",
+            import_elapsed.as_millis(),
+            sync_elapsed.as_millis(),
+            cookie.len()
+        );
+        if let Ok(expected) = std::env::var("OJ_INSIGHT_QOJ_EXPECTED_ACCEPTED") {
+            assert_eq!(rows.to_string(), expected, "accepted submission count");
+        }
+        if let Ok(expected) = std::env::var("OJ_INSIGHT_QOJ_EXPECTED_UNIQUE") {
+            assert_eq!(problems.to_string(), expected, "unique solved problem count");
+        }
+        assert!(rows > 0, "expected at least one accepted submission");
+        assert!(problems > 0, "expected at least one solved problem");
+        drop(state);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
