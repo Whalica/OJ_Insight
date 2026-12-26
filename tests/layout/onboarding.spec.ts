@@ -7,7 +7,7 @@ const calls = (page: Page, command: string) => page.evaluate((command) => (windo
 async function openGuide(page: Page) {
   await page.getByRole('navigation').getByRole('button', { name: /^(设置|Settings)$/ }).click();
   await page.locator('.settings-tabs').getByRole('button', { name: /^(个性化|Preferences)/ }).click();
-  await page.getByRole('button', { name: /^(重新打开向导|Reopen guide)$/ }).click();
+  await page.getByRole('button', { name: /^(开始向导|重新打开向导|Start guide|Reopen guide)$/ }).click();
   await expect(guide(page)).toBeVisible();
 }
 
@@ -49,9 +49,9 @@ test('fresh installs offer the guide only in personalization', async ({ page }) 
   await expect(page.locator('.main')).toBeVisible();
   await expect(guide(page)).toHaveCount(0);
   await page.getByRole('navigation').getByRole('button', { name: '设置', exact: true }).click();
-  await expect(page.getByRole('button', { name: '重新打开向导' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /开始向导|重新打开向导/ })).toHaveCount(0);
   await page.getByRole('button', { name: '账号设置', exact: true }).click();
-  await expect(page.getByRole('button', { name: '重新打开向导' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /开始向导|重新打开向导/ })).toHaveCount(0);
   await openGuide(page);
   await guide(page).getByRole('button', { name: '稍后设置' }).click();
   await expect(guide(page)).toHaveCount(0);
@@ -185,4 +185,38 @@ test.describe('English onboarding', () => {
     await guide(page).getByRole('button', { name: 'Go to Overview' }).click();
     await expect(guide(page)).toHaveCount(0);
   });
+});
+
+test('QOJ sign-in in the guide preserves drafts and waits for an explicit sync', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 560 });
+  await installTauriMock(page);
+  await page.route('**/__open?*', route => route.fulfill({ body: 'ok' }));
+  await start(page);
+  const dialog = guide(page);
+  const login = dialog.getByRole('button', { name: '打开 QOJ 登录页' });
+  await expect(login).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'QOJ', exact: true }).click();
+  await dialog.getByLabel('QOJ · 账号 ID').fill('sample');
+  await expect(dialog.getByText('网页登录状态不会自动带入应用。')).toBeVisible();
+  const request = page.waitForRequest('**/__open?*');
+  await login.click();
+  expect(new URL((await request).url()).searchParams.get('url')).toBe('https://qoj.ac/login');
+  await expect(dialog.getByLabel('QOJ · 账号 ID')).toHaveValue('sample');
+  const field = dialog.getByLabel('Cookie（同步和 VP 复盘必填）');
+  await expect(field).toHaveValue('');
+  await expect(field).toHaveAttribute('type', 'password');
+  await field.fill('mock-only');
+  await dialog.getByRole('button', { name: 'AtCoder', exact: true }).click();
+  await expect(login).toHaveCount(0);
+  await dialog.getByRole('button', { name: /^QOJ\s*已填写$/ }).click();
+  await expect(field).toHaveValue('mock-only');
+  expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  expect(await calls(page, 'save_all_accounts')).toHaveLength(0);
+  await dialog.getByRole('button', { name: '保存并继续' }).click();
+  await expect(dialog.getByRole('button', { name: '开始同步', exact: true })).toBeVisible();
+  expect((await calls(page, 'save_all_accounts'))[0].args.accounts).toEqual([{ platform: 'qoj', account: 'sample', secret: 'mock-only' }]);
+  expect(await calls(page, 'sync_platform')).toHaveLength(0);
+  await dialog.getByRole('button', { name: '开始同步', exact: true }).click();
+  await expect(dialog.locator('.onboarding-sync-status strong')).toHaveText('同步成功');
+  expect(await calls(page, 'sync_platform')).toHaveLength(1);
 });

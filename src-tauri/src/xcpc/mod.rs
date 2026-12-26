@@ -383,6 +383,7 @@ mod tests {
             ("2026 ICPC Asia EC Online Contest (Ⅱ)", "2026 ICPC 亚洲东区网络赛 (II)"),
             ("2026 CCPC 网络预选赛（二）", "2026 CCPC 网络赛 (II)"),
             ("2026 CCPC 网络预选赛第二场 (II)", "2026 CCPC 网络赛 (II)"),
+            ("2026 CCPC 网络赛 Round #2", "2026 CCPC 网络赛 (II)"),
             ("2026 CCPC 网络赛 Round #3", "2026 CCPC 网络赛 (III)"),
             ("2026 CCPC 全国邀请赛（南昌）第一场", "2026 CCPC 南昌邀请赛 (I)"),
             ("第十一届中国大学生程序设计竞赛总决赛", "第11届 CCPC 总决赛"),

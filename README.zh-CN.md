@@ -34,7 +34,7 @@ OJ Insight 面向算法竞赛选手，汇集 Codeforces、AtCoder、洛谷、牛
 
 模拟赛保存独立的配置和历史场次。VP 支持赛前倒计时、暂停与继续、单题思路和整场笔记。提交仍在原 OJ 进行；OJ Insight 根据本地 AC 记录与可取得的 Codeforces / AtCoder 判题结果更新状态，不会把无法取得的错误提交推断为 WA。
 
-**赛后分析**可以整理已结束的 VP 或 AtCoder 正式比赛，导出包含题目、提交时间线、Markdown 笔记、可取得的代码和大模型入口说明的复盘包。
+**赛后分析**可以整理已结束的本地 VP、QOJ 虚拟参赛、AtCoder 和 Codeforces 正式比赛，导出包含题目、提交时间线、Markdown 笔记、可取得的代码和大模型入口说明的复盘包。
 
 **ICPC / CCPC Tracker** 汇集 ICPC、CCPC 和省赛题集，根据本地 QOJ 记录显示补题进度，公开榜单可用时也展示题目层级；支持按年份、阶段、赛站、系列、完成情况和层级筛选。**关注**可跟踪队友或朋友的公开账号，提示新的 AC。
 
@@ -46,7 +46,7 @@ OJ Insight 面向算法竞赛选手，汇集 Codeforces、AtCoder、洛谷、牛
 | AtCoder | 逐题 AC、难度与 Algorithm Rating |
 | 洛谷 | 可取得的提交或公开活动、题量与官方难度 |
 | 牛客 | 普通题 AC 与 Tracker 完成记录 |
-| QOJ | 逐题 AC 与 ICPC / CCPC 补题记录；完整提交历史需要登录 |
+| QOJ | 逐题 AC 与 ICPC / CCPC 补题记录。完整提交历史与 VP 复盘使用已保存的账号配置。账号设置和向导中的「打开 QOJ 登录页」仅打开官网，不自动导入登录信息。 |
 | LeetCode | 题量与难度；国际站比赛 Rating 在可取得时展示 |
 
 各平台公开的数据范围和接口可能变化。OJ Insight 会标明缺失或受限信息，不把它误写成零或完整记录。

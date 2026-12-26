@@ -17,8 +17,7 @@
 .onboarding-steps li.current { color: var(--text); font-weight: 700; }
 .onboarding-steps :is(.current, .done) > span { color: var(--accent); border-color: var(--accent); }
 .onboarding-body { padding: 28px; }
-.onboarding-eyebrow { color: var(--muted); font-size: var(--font-meta); }
-.onboarding-body h2 { font-size: calc(var(--font-page) - 1px); line-height: 1.3; letter-spacing: -.6px; margin: 8px 0 12px; outline: none; }
+.onboarding-body h2 { font-size: calc(var(--font-page) - 1px); line-height: 1.3; letter-spacing: -.6px; margin: 0 0 12px; outline: none; }
 .onboarding-body > p { color: var(--muted); font-size: var(--font-body); line-height: 1.8; margin: 0 0 22px; }
 .onboarding-features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 24px 0; }
 .onboarding-features article { display: grid; align-content: start; gap: 12px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-soft); }
@@ -35,6 +34,7 @@
 .onboarding-platforms button.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .onboarding-platforms button > svg:last-child { margin-left: auto; color: var(--accent); }
 .onboarding-account { display: grid; gap: 9px; margin-bottom: 20px; }
+.onboarding-account-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .onboarding-account label { font-size: var(--font-small); font-weight: 600; }
 .onboarding-account input { width: 100%; padding: 12px; font-size: var(--font-body); background: var(--input); color: var(--text); }
 .onboarding-account p { font-size: var(--font-meta); line-height: 1.7; color: var(--muted); margin: 0 0 6px; }
@@ -56,9 +56,8 @@
 .onboarding-footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 20px 28px; border-top: 1px solid var(--line); }
 .onboarding-footer > div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .onboarding-secondary { display: inline-flex; align-items: center; gap: 5px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); background: var(--panel-soft); font-size: var(--font-small); }
-.onboarding-settings { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; margin-top: 24px; }
+.onboarding-settings { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; padding: 14px 17px; }
 .onboarding-settings strong { font-size: var(--font-label); }
-.onboarding-settings p { color: var(--muted); font-size: var(--font-small); margin: 6px 0 0; }
 .onboarding-settings button { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; background: var(--panel-soft); color: var(--text); cursor: pointer; }
 @media (max-width: 600px) {
   .onboarding-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); border-radius: 14px; }

@@ -82,7 +82,7 @@ test('settings data sources tab only shows source controls at the top', async ({
   await expect(page.locator('.account-panel')).toBeVisible();
   await expect(page.getByText('怎么填写？', { exact: true })).toHaveCount(0);
   await expect(page.getByText('在 OJI 中登录 QOJ', { exact: true })).toHaveCount(0);
-  await expect(page.getByPlaceholder('完整 Cookie：cookie_name=cookie_value（多个用分号分隔）')).toBeVisible();
+  await expect(page.getByPlaceholder('登录 Cookie（同步和 VP 复盘必填）')).toBeVisible();
   await expect(page.locator('.source-list')).toHaveCount(0);
 });
 

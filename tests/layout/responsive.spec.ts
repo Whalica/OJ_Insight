@@ -366,6 +366,8 @@ test('contest review uses one compact workflow and reports the fixed package str
   await page.getByPlaceholder('例如 abc380 或比赛链接').fill('abc380');
   await page.getByRole('button', { name: '检查比赛', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'AtCoder Beginner Contest 380' })).toBeVisible();
+  await page.getByText("复盘包内容 · 4 份 Markdown").click();
+  await expect(page.locator(".review-package span")).toBeVisible();
   await expect(page.locator('.review-package')).toContainText('00-START-HERE · 01-CONTEST · 02-PROBLEMS · 03-SUBMISSIONS');
   await page.setViewportSize({ width: 1040, height: 680 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

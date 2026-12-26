@@ -17,7 +17,9 @@ fn is_allowed_url(url: &Url) -> bool {
             "atcoder.jp" | "www.atcoder.jp" => path.starts_with("/contests/"),
             "leetcode.com" | "www.leetcode.com" => path.starts_with("/contest/"),
             "qoj.ac" | "www.qoj.ac" => {
-                path.starts_with("/problem/") || path.starts_with("/contest/")
+                url.as_str() == "https://qoj.ac/login"
+                    || path.starts_with("/problem/")
+                    || path.starts_with("/contest/")
             }
             "cftracker.netlify.app" | "kenkoooo.com" | "www.nowcoder.com" | "ac.nowcoder.com" => {
                 true
@@ -49,6 +51,7 @@ mod tests {
             "https://github.com/Hei-MaoM/xcpcrating",
             "https://codeforces.com/contest/1",
             "https://qoj.ac/problem/1",
+            "https://qoj.ac/login",
         ];
         for value in allowed {
             assert!(is_allowed_url(&Url::parse(value).unwrap()), "{value}");

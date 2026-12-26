@@ -1,3 +1,4 @@
+import { QojLoginButton, QojLoginHint } from './QojLogin';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, BarChart3, BookOpen, Check, ChevronLeft, Download, RefreshCw, ShieldCheck, Sparkles, X } from 'lucide-react';
 import PlatformIcon from './PlatformIcon';
@@ -112,36 +113,40 @@ export default function OnboardingWizard({ step, onStep, accounts, statuses, syn
     <div className="onboarding-header"><span><Sparkles size={16} /> OJ Insight</span><button className="onboarding-close" aria-label={t('跳过向导')} disabled={working} onClick={() => onFinish()}><X size={18} /></button></div>
     <ol className="onboarding-steps" aria-label={t('用户向导进度')}>{steps.map((label, index) => <li key={label} className={index === step ? 'current' : index < step ? 'done' : ''} aria-current={index === step ? 'step' : undefined}><span>{index < step ? <Check size={13} /> : index + 1}</span>{t(label)}</li>)}</ol>
     <div className="onboarding-body">
-      <small className="onboarding-eyebrow">{t('第 {step} 步，共 4 步', { step: step + 1 })}</small>
       <h2 id="onboarding-title" ref={heading} tabIndex={-1}>{t(['把训练轨迹汇到一起', '先连接一个常用 OJ', '把已有训练记录带进来', '准备好，开始你的训练'][step])}</h2>
       <p id="onboarding-description">{t([
-        '几分钟完成账号连接和首次同步，之后就能在本机查看进度、安排训练和复盘比赛。',
-        '填写个人主页中的账号 ID。可以连接多个平台，以后也能在设置中添加同一平台的更多账号。',
-        '同步会读取已连接账号的可用历史。首次同步可能需要几分钟，完成后可离线查看缓存。',
-        '从总览观察进步，或从题单开始练习。你可以随时在设置中重新打开这个向导。',
+        '连接常用平台，在本机查看训练进度。',
+        '可选择多个平台，保存后再同步。',
+        '首次同步可能需要几分钟，之后可离线查看。',
+        '可在「设置 → 个性化」重新打开向导。',
       ][step])}</p>
       {step === 0 && <><div className="onboarding-features">
         <article><BarChart3 size={22} /><strong>{t('看见进步')}</strong><p>{t('汇总 AC、活动热力图和 Rating，保留各平台的难度体系。')}</p></article>
         <article><BookOpen size={22} /><strong>{t('安排训练')}</strong><p>{t('整理跨平台题单，创建模拟赛，用解题手记记录思路。')}</p></article>
         <article><ShieldCheck size={22} /><strong>{t('数据留在本机')}</strong><p>{t('无需注册 OJI 账号。平台账号和登录凭据仅保存在本机。')}</p></article>
-      </div><div className="onboarding-note">{t('只连接你需要的平台即可；账号设置和同步都可以稍后完成。')}</div></>}
+      </div></>}
       {step === 1 && <>
-        {!!existing.length && <div className="onboarding-note"><strong>{t('已连接账号')}</strong><div className="onboarding-connected">{existing.map((entry) => <span key={`${entry.platform}:${entry.account}`}><PlatformIcon platform={entry.platform} />{entry.account}</span>)}</div><p>{t('已有账号和凭据会保留。下面可添加新的账号。')}</p></div>}
+        {!!existing.length && <div className="onboarding-note"><strong>{t('已连接账号')}</strong><div className="onboarding-connected">{existing.map((entry) => <span key={`${entry.platform}:${entry.account}`}><PlatformIcon platform={entry.platform} />{entry.account}</span>)}</div></div>}
         <div className="onboarding-platforms" aria-label={t('选择平台')}>{PLATFORM_ORDER.map((p) => <button key={p} disabled={working || pendingRefresh} aria-pressed={platform === p} className={platform === p ? 'active' : ''} onClick={() => { setPlatform(p); setError(''); }}><PlatformIcon platform={p} />{PLATFORM_META[p].name}{drafts[p]?.account.trim() && <Check size={14} aria-label={t('已填写')} />}</button>)}</div>
-        <div className="onboarding-account"><label htmlFor="onboarding-account">{PLATFORM_META[platform].name} · {t('账号 ID')}</label><input id="onboarding-account" value={draft.account} onChange={(event) => change('account', event.target.value)} placeholder={t(PLATFORM_META[platform].accountHint)} disabled={working || pendingRefresh} autoComplete="off" spellCheck={false} /><p>{t(PLATFORM_META[platform].accountHint)}</p>
-          {platform !== 'codeforces' && PLATFORM_META[platform].secretHint && <><label htmlFor="onboarding-cookie">{t('Cookie（可选）')}</label><input id="onboarding-cookie" type="password" value={draft.secret} onChange={(event) => change('secret', event.target.value)} placeholder={t(PLATFORM_META[platform].secretHint!)} disabled={working || pendingRefresh} autoComplete="off" /></>}
-          {platform === 'qoj' && <p>{t('QOJ 的完整提交历史需要登录 Cookie；也可以稍后在设置中补充。')}</p>}
-          {platform === 'codeforces' && <p>{t('公开数据无需密码；可选 API Key / Secret 可在账号设置中补充。')}</p>}
-        </div><div className="onboarding-note"><ShieldCheck size={16} />{t('这里只保存账号配置。点击下一步后，由你选择是否同步。')}</div>
+        <div className="onboarding-account">
+          <div className="onboarding-account-head">
+            <label htmlFor="onboarding-account">{PLATFORM_META[platform].name} · {t('账号 ID')}</label>
+            {platform === 'qoj' && <div className="account-card-actions"><QojLoginButton disabled={working || pendingRefresh} onError={setError} /></div>}
+          </div>
+          <input id="onboarding-account" value={draft.account} onChange={(event) => change('account', event.target.value)} placeholder={t(PLATFORM_META[platform].accountHint)} disabled={working || pendingRefresh} autoComplete="off" spellCheck={false} />
+          {platform !== 'codeforces' && PLATFORM_META[platform].secretHint && <><label htmlFor="onboarding-cookie">{t(platform === 'qoj' ? 'Cookie（同步和 VP 复盘必填）' : 'Cookie（可选）')}</label><input id="onboarding-cookie" type="password" value={draft.secret} onChange={(event) => change('secret', event.target.value)} placeholder={platform === 'qoj' ? undefined : t(PLATFORM_META[platform].secretHint!)} disabled={working || pendingRefresh} autoComplete="off" /></>}
+          {platform === 'qoj' && <QojLoginHint />}
+          {platform === 'codeforces' && <p>{t('公开记录只需填写 Handle。')}</p>}
+        </div>
       </>}
       {step === 2 && <>
         <div className="onboarding-sync-list" aria-live="polite">{configured.map((p) => {
           const rows = statuses.filter((value) => value.platform === p);
           const status = rows.find((value) => value.status === 'error' || value.status === 'auth_required' || value.status === 'warning') || rows[0];
-          return <article key={p}><PlatformIcon platform={p} /><div><strong>{PLATFORM_META[p].name}</strong><span>{accounts[p].map((entry) => entry.account).join(' · ')}</span></div><div className="onboarding-sync-status"><strong>{syncing === p || syncing === 'all' && status?.status === 'syncing' ? t('同步中') : t(status?.status === 'ok' ? '同步成功' : status?.status === 'warning' ? '部分数据可用' : status?.status === 'error' || status?.status === 'auth_required' ? '同步失败，可重试' : '等待同步')}</strong>{status?.message && <span>{status.message}</span>}</div></article>;
+          return <article key={p}><PlatformIcon platform={p} /><div><strong>{PLATFORM_META[p].name}</strong><span>{accounts[p].map((entry) => entry.account).join(' · ')}</span></div><div className="onboarding-sync-status"><strong>{syncing === p || syncing === 'all' && status?.status === 'syncing' ? t('同步中') : t(status?.status === 'ok' ? '同步成功' : status?.status === 'warning' ? '部分数据可用' : status?.status === 'auth_required' ? '需要登录' : status?.status === 'error' ? '同步失败，可重试' : '等待同步')}</strong>{status?.message && <span>{status.message}</span>}</div></article>;
         })}</div>
         {working && progress && <div className="onboarding-progress" role="status"><span>{t('已检查 {done} / {total} 个平台', { done: progress.done, total: progress.total })}</span><progress max={Math.max(1, progress.total)} value={progress.done} /></div>}
-        <div className="onboarding-note">{t('单个平台失败不会清除旧缓存。需要登录或数据不完整时，可在设置 → 数据源中查看详情并重试。')}</div>
+        {attempted && !working && !syncSucceeded && <div className="onboarding-note">{t('已保留原有记录。请在设置中检查账号后重试。')}</div>}
       </>}
       {step === 3 && <div className="onboarding-explore">
         {([
