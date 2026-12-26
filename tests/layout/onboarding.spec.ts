@@ -175,6 +175,10 @@ test.describe('English onboarding', () => {
     await page.goto('/');
     await openGuide(page);
     await expect(guide(page).getByRole('heading', { name: 'Your training, in one place' })).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(guide(page).getByRole('button', { name: 'Skip guide' })).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(guide(page).getByRole('button', { name: 'Get started' })).toBeFocused();
     for (let i = 0; i < 10; i++) {
       await page.keyboard.press('Tab');
       expect(await page.evaluate(() => !!document.activeElement?.closest('dialog'))).toBe(true);

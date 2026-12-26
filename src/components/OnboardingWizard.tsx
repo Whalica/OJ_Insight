@@ -103,12 +103,14 @@ export default function OnboardingWizard({ step, onStep, accounts, statuses, syn
   return <dialog ref={dialog} className="onboarding-dialog" aria-labelledby="onboarding-title" aria-describedby="onboarding-description" onCancel={(event) => { event.preventDefault(); if (!working) onFinish(); }} onKeyDown={(event) => {
     if (event.key !== 'Tab') return;
     const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), a[href], select:not([disabled])')).filter((element) => element.getClientRects().length);
-    const first = controls[0]; const last = controls[controls.length - 1];
-    if (!first) { event.preventDefault(); heading.current?.focus(); return; }
-    const active = document.activeElement as HTMLElement;
-    if (!controls.includes(active) || event.shiftKey && active === first || !event.shiftKey && active === last) {
-      event.preventDefault(); (event.shiftKey ? last : first).focus();
-    }
+    // WebKit may skip buttons during native Tab navigation on macOS.
+    event.preventDefault();
+    if (!controls.length) { heading.current?.focus(); return; }
+    const index = controls.indexOf(document.activeElement as HTMLElement);
+    const next = event.shiftKey
+      ? (index <= 0 ? controls.length - 1 : index - 1)
+      : (index + 1) % controls.length;
+    controls[next].focus();
   }}>
     <div className="onboarding-header"><span><Sparkles size={16} /> OJ Insight</span><button className="onboarding-close" aria-label={t('跳过向导')} disabled={working} onClick={() => onFinish()}><X size={18} /></button></div>
     <ol className="onboarding-steps" aria-label={t('用户向导进度')}>{steps.map((label, index) => <li key={label} className={index === step ? 'current' : index < step ? 'done' : ''} aria-current={index === step ? 'step' : undefined}><span>{index < step ? <Check size={13} /> : index + 1}</span>{t(label)}</li>)}</ol>
