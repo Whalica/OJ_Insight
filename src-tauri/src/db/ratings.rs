@@ -490,6 +490,38 @@ fn knowledge_for_platform(
 const UNRATED_LABEL: &str = "未评级";
 const UNRATED_ORDER: i64 = -1;
 
+// Provider summaries may be authoritative without complete per-problem rows.
+// Only harmonize the locally calculated histogram and detail selection below.
+fn has_explicit_difficulty_stats(conn: &Connection, p: &str, account: &str, source: &str) -> bool {
+    source.is_empty() && conn.query_row(
+        "SELECT COUNT(*) FROM difficulty_stats_accounts WHERE platform=? AND (?='' OR account=?)",
+        params![p, account, account],
+        |r| r.get::<_, i64>(0),
+    ).unwrap_or(0) > 0
+}
+
+/// Keep the existing first-AC classification for each account/problem.
+/// Both histogram and drawer must decide the bucket before filtering on it.
+fn submission_difficulty_assignments(
+    conn: &Connection,
+    p: &str,
+    account: &str,
+    source: &str,
+) -> Result<HashMap<(String, String), (i64, String)>, String> {
+    let mut stmt=conn.prepare("SELECT account,problem_key,difficulty FROM submissions WHERE platform=? AND (?='' OR account=?) AND (?='' OR source=?) ORDER BY epoch_second,submission_id").map_err(|e|e.to_string())?;
+    let rows = stmt.query_map(params![p, account, account, source, source], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
+    }).map_err(|e|e.to_string())?;
+    let mut assignments = HashMap::new();
+    for row in rows {
+        let (row_account, problem, difficulty) = row.map_err(|e|e.to_string())?;
+        assignments.entry((row_account, problem)).or_insert_with(|| {
+            bucket_label_for_source(p, difficulty.as_deref().unwrap_or(""), source)
+        });
+    }
+    Ok(assignments)
+}
+
 fn difficulty_for_platform(
     conn: &Connection,
     p: &str,
@@ -500,14 +532,7 @@ fn difficulty_for_platform(
 ) -> Result<Vec<DifficultyBucket>, String> {
     let account = account.unwrap_or("");
     let source = source.unwrap_or("");
-    let explicit_count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM difficulty_stats_accounts WHERE platform=? AND (?='' OR account=?)",
-            params![p, account, account],
-            |r| r.get(0),
-        )
-        .unwrap_or(0);
-    if explicit_count > 0 && source.is_empty() {
+    if has_explicit_difficulty_stats(conn,p,account,source) {
         let mut stmt=conn.prepare("SELECT label,SUM(count),sort_order FROM difficulty_stats_accounts WHERE platform=? AND (?='' OR account=?) GROUP BY label,sort_order ORDER BY sort_order,label").map_err(|e|e.to_string())?;
         let rows = stmt
             .query_map(params![p, account, account], |r| {
@@ -547,25 +572,10 @@ fn difficulty_for_platform(
             })
             .collect());
     }
-    let mut stmt=conn.prepare("SELECT account,problem_key,difficulty FROM submissions WHERE platform=? AND (?='' OR account=?) AND (?='' OR source=?) ORDER BY epoch_second,submission_id").map_err(|e|e.to_string())?;
-    let rows = stmt
-        .query_map(params![p, account, account, source, source], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, Option<String>>(2)?,
-            ))
-        })
-        .map_err(|e| e.to_string())?;
-    let mut seen = HashSet::new();
+    let assignments = submission_difficulty_assignments(conn,p,account,source)?;
     let mut bucket: BTreeMap<(i64, String), i64> = BTreeMap::new();
-    for row in rows {
-        let (row_account, problem, difficulty) = row.map_err(|e| e.to_string())?;
-        if !seen.insert(format!("{row_account}\0{problem}")) {
-            continue;
-        }
-        let (order, label) = bucket_label_for_source(p, difficulty.as_deref().unwrap_or(""), source);
-        *bucket.entry((order, label)).or_default() += 1;
+    for key in assignments.into_values() {
+        *bucket.entry(key).or_default() += 1;
     }
     Ok(bucket
         .into_iter()
