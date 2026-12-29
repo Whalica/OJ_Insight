@@ -6,6 +6,7 @@ export interface SolveMistake {
   reason: string;
   note: string;
   lostMinutes: number | null;
+  /** Reading when this mistake occurred; remains unchanged on timer reset. */
   elapsedMs?: number | null;
 }
 
