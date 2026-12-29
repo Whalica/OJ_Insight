@@ -35,6 +35,7 @@ struct SolveMistake {
     at: i64,
     reason: String,
     note: String,
+    // Timer reading at the moment the mistake occurred, including before a reset.
     #[serde(default)]
     elapsed_ms: Option<i64>,
     #[serde(default)]
@@ -54,7 +55,9 @@ fn validate(record: &SolveRecord) -> Result<(), String> {
     if record.mistakes.iter().any(|m| m.lost_minutes.is_some_and(|value| value < 0 || value > 100_000)) {
         return Err("失误耗时无效".into());
     }
-    if record.mistakes.iter().any(|m| m.elapsed_ms.is_some_and(|value| value < 0 || value > record.elapsed_ms)) {
+    // Reset/restart changes the current timer, not the historical mistake readings.
+    // A valid reading from before the reset can be larger than the current elapsed time.
+    if record.mistakes.iter().any(|m| m.elapsed_ms.is_some_and(|value| value < 0)) {
         return Err("失误计时读数无效".into());
     }
     Ok(())
@@ -156,6 +159,46 @@ pub(crate) fn delete_solve_record(state: State<'_, AppState>, id: String) -> Res
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn resetting_timer_preserves_valid_mistake_readings_and_allows_archive() {
+        let snapshot = serde_json::json!({
+            "id": "synthetic-reset", "title": "Example", "url": "", "platform": "other",
+            "status": "draft", "outcome": "pending", "createdAt": 1, "updatedAt": 2,
+            "endedAt": null, "elapsedMs": 300000, "note": "keep this note", "tags": [],
+            "mistakes": [
+                {"id": "before", "at": 2, "reason": "sample", "note": "keep mistake",
+                 "elapsedMs": 240000, "lostMinutes": null}
+            ]
+        });
+        let mut record: SolveRecord = serde_json::from_value(snapshot).unwrap();
+        assert!(validate(&record).is_ok());
+        // Existing reset and stop→restart actions intentionally reset only the current timer.
+        record.elapsed_ms = 0;
+        assert!(validate(&record).is_ok());
+        record.elapsed_ms = 10_000;
+        record.mistakes.push(SolveMistake {
+            id: "after".into(), at: 3, reason: "sample".into(), note: String::new(),
+            elapsed_ms: Some(10_000), lost_minutes: None,
+        });
+        record.status = "finished".into();
+        record.outcome = "solved".into();
+        record.ended_at = Some(4);
+        assert!(validate(&record).is_ok());
+        let stored = serde_json::to_string(&record).unwrap();
+        let restored: SolveRecord = serde_json::from_str(&stored).unwrap();
+        assert_eq!(restored.note, "keep this note");
+        assert_eq!(restored.mistakes[0].note, "keep mistake");
+        assert_eq!(restored.mistakes[0].elapsed_ms, Some(240000));
+        assert_eq!(restored.mistakes[1].elapsed_ms, Some(10000));
+        assert_eq!(restored.elapsed_ms,10000);
+        // Negative readings and negative current timer values remain invalid.
+        record.mistakes[0].elapsed_ms = Some(-1);
+        assert!(validate(&record).is_err());
+        record.mistakes[0].elapsed_ms = Some(240000);
+        record.elapsed_ms = -1;
+        assert!(validate(&record).is_err());
+    }
 
     #[test]
     fn companion_reuses_draft_without_erasing_work_and_creates_new_attempt_after_finish() {
