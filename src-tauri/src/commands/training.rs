@@ -261,7 +261,7 @@ pub(crate) async fn refresh_vp_submissions(state: State<'_, AppState>, id:i64)->
                 if let Ok(rows)=response.json::<Vec<serde_json::Value>>().await {
                     for row in rows {
                         let ts=row.get("epoch_second").and_then(|v|v.as_i64()).unwrap_or(0);
-                        if ts>until {continue;}
+                        if ts<item.started_at || ts>until {continue;}
                         let Some(key)=row.get("problem_id").and_then(|v|v.as_str()) else {continue};
                         if !item.problems.iter().any(|p|p.problem.platform=="atcoder"&&p.problem.problem_key==key){continue;}
                         let contest_id=row.get("contest_id").and_then(|v|v.as_str()).unwrap_or("");
