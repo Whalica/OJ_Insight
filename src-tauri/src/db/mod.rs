@@ -559,6 +559,87 @@ mod tests {
     }
 
     #[test]
+    fn difficulty_bar_and_drawer_share_first_ac_bucket_when_rating_changes() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        replace_accounts(&mut conn, "codeforces", &[
+            entry("codeforces", "alice"), entry("codeforces", "bob")
+        ]).unwrap();
+        let mut data = remote("codeforces", "alice");
+        // CF's actual provider uses individual submissions rather than explicit difficulty totals.
+        data.difficulty = Some(vec![]);
+        data.solved_count = None;
+        let mut newer = data.submissions[0].clone();
+        newer.submission_id = "a-new".into();
+        newer.epoch_second += 120;
+        newer.difficulty = Some("1600".into());
+        let mut other = newer.clone();
+        other.submission_id = "b-new".into();
+        other.problem_key = "B".into();
+        other.problem_id = "B".into();
+        other.epoch_second -= 60;
+        let mut unrated = data.submissions[0].clone();
+        unrated.submission_id = "c-old".into();
+        unrated.problem_key = "C".into();
+        unrated.problem_id = "C".into();
+        unrated.difficulty = None;
+        let mut rated = unrated.clone();
+        rated.submission_id = "c-new".into();
+        rated.epoch_second += 180;
+        rated.difficulty = Some("1600".into());
+        data.submissions.extend([newer,other,unrated,rated]);
+        apply_remote(&mut conn,&data).unwrap();
+
+        let mut bob = remote("codeforces","bob");
+        bob.difficulty = Some(vec![]);
+        bob.solved_count = None;
+        bob.submissions[0].difficulty = Some("1600".into());
+        apply_remote(&mut conn,&bob).unwrap();
+
+        for account in [None, Some("alice"), Some("bob")] {
+            let buckets = difficulty_for_platform(&conn,"codeforces",None,None,account,None).unwrap();
+            let mut seen = HashSet::new();
+            for bucket in &buckets {
+                let detail=difficulty_detail(&conn,"codeforces",&bucket.label,account,None).unwrap();
+                assert_eq!(detail.count,bucket.count);
+                assert_eq!(detail.items.len() as i64,bucket.count);
+                for item in detail.items {
+                    assert!(seen.insert((item.account,item.problem_key)));
+                }
+            }
+        }
+        let high=difficulty_detail(&conn,"codeforces","1600",Some("alice"),None).unwrap();
+        assert_eq!(high.items.len(),1);
+        assert_eq!(high.items[0].problem_key,"B");
+        let unrated=difficulty_detail(&conn,"codeforces",UNRATED_LABEL,Some("alice"),None).unwrap();
+        assert_eq!(unrated.items.len(),1);
+        assert_eq!(unrated.items[0].problem_key,"C");
+    }
+
+    #[test]
+    fn source_filtered_difficulty_drawer_keeps_nowcoder_daily_scale() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        replace_accounts(&mut conn,"nowcoder",&[entry("nowcoder","10001")]).unwrap();
+        let mut data=remote("nowcoder","10001");
+        data.difficulty=Some(vec![]);
+        data.solved_count=None;
+        data.submissions[0].difficulty=Some("1300".into());
+        let mut daily=data.submissions[0].clone();
+        daily.submission_id="daily-entry".into();
+        daily.source="daily".into();
+        daily.difficulty=Some("3".into());
+        data.submissions.push(daily);
+        apply_remote(&mut conn,&data).unwrap();
+        for (source,label) in [("oj","1100–1599"),("daily","3")] {
+            let buckets=difficulty_for_platform(&conn,"nowcoder",None,None,None,Some(source)).unwrap();
+            assert_eq!(buckets.len(),1);
+            assert_eq!(buckets[0].label,label);
+            let detail=difficulty_detail(&conn,"nowcoder",label,None,Some(source)).unwrap();
+            assert_eq!(detail.count,1);
+            assert_eq!(detail.items[0].source,source);
+        }
+    }
+
+    #[test]
     fn difficulty_includes_unrated_problems() {
         let mut conn = open(Path::new(":memory:")).unwrap();
         replace_accounts(&mut conn, "codeforces", &[entry("codeforces", "alice")]).unwrap();

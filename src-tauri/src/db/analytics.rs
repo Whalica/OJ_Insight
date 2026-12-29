@@ -725,7 +725,13 @@ pub fn difficulty_detail(
 ) -> Result<DifficultyDetail, String> {
     let account = account.unwrap_or("");
     let source = source.unwrap_or("");
-    let explicit_count = if source.is_empty() {
+    let has_explicit = has_explicit_difficulty_stats(conn,platform,account,source);
+    let assignments = if has_explicit {
+        None
+    } else {
+        Some(submission_difficulty_assignments(conn,platform,account,source)?)
+    };
+    let explicit_count = if has_explicit {
         difficulty_for_platform(
             conn,
             platform,
@@ -754,8 +760,17 @@ pub fn difficulty_detail(
     let mut items = Vec::new();
     for row in rows {
         let item = row.map_err(|e| e.to_string())?;
-        let matches = bucket_label_for_source(platform, item.difficulty.as_deref().unwrap_or(""), &item.source).1 == label;
-        if matches && seen.insert(format!("{}\0{}", item.account, item.problem_key)) {
+        let identity = (item.account.clone(), item.problem_key.clone());
+        // Determine the account/problem bucket first, then pick its most recent
+        // matching AC for display (without changing submission metadata).
+        let matches = if let Some(assigned) = &assignments {
+            assigned.get(&identity).is_some_and(|(_, assigned_label)| assigned_label.as_str() == label)
+                && bucket_label_for_source(platform, item.difficulty.as_deref().unwrap_or(""), source).1 == label
+        } else {
+            // Provider totals without all individual rows keep the existing partial-data behavior.
+            bucket_label_for_source(platform, item.difficulty.as_deref().unwrap_or(""), &item.source).1 == label
+        };
+        if matches && seen.insert(identity) {
             items.push(item);
         }
     }
