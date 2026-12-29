@@ -25,6 +25,73 @@ pub fn mark_failed(
     Ok(())
 }
 
+#[derive(Clone, Default)]
+struct AtcoderMetadata {
+    name: Option<String>,
+    difficulty: Option<String>,
+}
+
+#[derive(Default)]
+struct AtcoderMetadataCache {
+    by_submission: HashMap<String, (String, AtcoderMetadata)>,
+    by_problem: HashMap<String, AtcoderMetadata>,
+}
+
+impl AtcoderMetadataCache {
+    fn enrich<'a>(&'a self, submission: &'a Submission) -> (&'a str, Option<&'a str>) {
+        // Do not equate an empty problem ID with any other record.
+        let exact = self.by_submission.get(&submission.submission_id)
+            .filter(|(problem_id, _)| problem_id == &submission.problem_id)
+            .map(|(_, metadata)| metadata);
+        let played = self.by_problem.get(&submission.problem_id);
+        let name = if submission.problem_name.trim().is_empty() || submission.problem_name == submission.problem_id {
+            exact.and_then(|meta| meta.name.as_deref())
+                .or_else(|| played.and_then(|meta| meta.name.as_deref()))
+                .unwrap_or(&submission.problem_id)
+        } else {
+            &submission.problem_name
+        };
+        let difficulty = submission.difficulty.as_deref()
+            .filter(|value| !value.trim().is_empty())
+            .or_else(|| exact.and_then(|meta| meta.difficulty.as_deref()))
+            .or_else(|| played.and_then(|meta| meta.difficulty.as_deref()));
+        (name, difficulty)
+    }
+}
+
+fn load_atcoder_metadata(tx: &Transaction<'_>, account: &str, needed: &HashSet<&str>) -> Result<AtcoderMetadataCache, String> {
+    let mut stmt = tx.prepare(
+        "SELECT submission_id,problem_id,problem_name,difficulty FROM submissions WHERE platform='atcoder' AND account=? AND problem_id<>'' ORDER BY epoch_second DESC,submission_id DESC"
+    ).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(params![account], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, Option<String>>(3)?))
+    }).map_err(|e| e.to_string())?;
+    let mut cache = AtcoderMetadataCache::default();
+    for row in rows {
+        let (submission_id, problem_id, name, difficulty) = row.map_err(|e| e.to_string())?;
+        if !needed.contains(problem_id.as_str()) {
+            continue;
+        }
+        let name = if name.trim().is_empty() || name == problem_id { None } else { Some(name) };
+        let difficulty = difficulty.filter(|value| !value.trim().is_empty());
+        if name.is_none() && difficulty.is_none() {
+            continue;
+        }
+        let metadata = AtcoderMetadata { name, difficulty };
+        cache.by_submission.insert(submission_id, (problem_id.clone(), metadata.clone()));
+        // Most recent known values for a *new* submission of the same
+        // problem. For an existing submission prefer its own cached values.
+        let problem = cache.by_problem.entry(problem_id).or_default();
+        if problem.name.is_none() {
+            problem.name = metadata.name;
+        }
+        if problem.difficulty.is_none() {
+            problem.difficulty = metadata.difficulty;
+        }
+    }
+    Ok(cache)
+}
+
 pub fn apply_remote(conn: &mut Connection, remote: &RemoteData) -> Result<(i64, i64), String> {
     let tx = conn.transaction().map_err(|e| e.to_string())?;
     let configured: bool = tx
@@ -72,6 +139,23 @@ pub fn apply_remote(conn: &mut Connection, remote: &RemoteData) -> Result<(i64, 
     } else {
         HashMap::new()
     };
+    // AtCoder Problems may return submissions while its independent title
+    // or difficulty catalogs are unavailable. Read the existing metadata
+    // before replacement so the refresh can keep known values.
+    let atcoder_metadata = if remote.platform == "atcoder" {
+        let needed = remote.submissions.iter()
+            .filter(|s| !s.problem_id.is_empty() && (
+                s.problem_name.trim().is_empty() || s.problem_name == s.problem_id ||
+                    s.difficulty.as_deref().map_or(true, |value| value.trim().is_empty())
+            ))
+            .map(|s| s.problem_id.as_str())
+            .collect::<HashSet<_>>();
+        if needed.is_empty() { None } else {
+            Some(load_atcoder_metadata(&tx, &remote.account, &needed)?)
+        }
+    } else {
+        None
+    };
     if remote.replace_submissions {
         tx.execute(
             "DELETE FROM submissions WHERE platform=? AND account=?",
@@ -97,6 +181,11 @@ pub fn apply_remote(conn: &mut Connection, remote: &RemoteData) -> Result<(i64, 
             )
             .map_err(|e| e.to_string())?;
         let tags = serde_json::to_string(&s.tags).unwrap_or_else(|_| "[]".into());
+        let (problem_name, difficulty) = if let Some(cache) = &atcoder_metadata {
+            cache.enrich(s)
+        } else {
+            (s.problem_name.as_str(), s.difficulty.as_deref())
+        };
         let changed = tx.execute(r#"INSERT INTO submissions(platform,account,source,source_day,submission_id,problem_key,problem_id,problem_name,problem_url,epoch_second,language,difficulty,participant_type,tags)
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(platform,account,submission_id) DO UPDATE SET account=excluded.account,source=excluded.source,source_day=excluded.source_day,problem_key=excluded.problem_key,problem_id=excluded.problem_id,problem_name=excluded.problem_name,problem_url=excluded.problem_url,epoch_second=excluded.epoch_second,language=excluded.language,difficulty=COALESCE(excluded.difficulty,submissions.difficulty),participant_type=CASE WHEN excluded.participant_type='' THEN submissions.participant_type ELSE excluded.participant_type END,tags=CASE WHEN excluded.tags='[]' THEN submissions.tags ELSE excluded.tags END
 WHERE submissions.source IS NOT excluded.source
@@ -110,7 +199,7 @@ WHERE submissions.source IS NOT excluded.source
    OR (excluded.difficulty IS NOT NULL AND submissions.difficulty IS NOT excluded.difficulty)
    OR (excluded.participant_type<>'' AND submissions.participant_type IS NOT excluded.participant_type)
    OR (excluded.tags<>'[]' AND submissions.tags IS NOT excluded.tags)"#,
-            params![s.platform,s.account,s.source,s.source_day,s.submission_id,s.problem_key,s.problem_id,s.problem_name,s.problem_url,s.epoch_second,s.language,s.difficulty,s.participant_type,tags]).map_err(|e| e.to_string())?;
+            params![s.platform,s.account,s.source,s.source_day,s.submission_id,s.problem_key,s.problem_id,problem_name,s.problem_url,s.epoch_second,s.language,difficulty,s.participant_type,tags]).map_err(|e| e.to_string())?;
         if exists && changed > 0 {
             submission_updated += 1;
         } else if !exists && changed > 0 {

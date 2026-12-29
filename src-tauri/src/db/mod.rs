@@ -455,6 +455,82 @@ mod tests {
     }
 
     #[test]
+    fn atcoder_full_refresh_preserves_known_metadata_when_catalog_missing() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        replace_accounts(&mut conn, "atcoder", &[entry("atcoder", "alice"), entry("atcoder", "bob")]).unwrap();
+        let mut data = remote("atcoder", "alice");
+        data.submissions[0].problem_name = "Resolved title".into();
+        let mut obsolete = data.submissions[0].clone();
+        obsolete.submission_id = "obsolete".into();
+        obsolete.problem_id = "B".into();
+        obsolete.problem_key = "B".into();
+        data.submissions.push(obsolete);
+        apply_remote(&mut conn, &data).unwrap();
+
+        let mut other = remote("atcoder", "bob");
+        other.submissions[0].problem_name = "Other account title".into();
+        other.submissions[0].difficulty = Some("2000".into());
+        apply_remote(&mut conn, &other).unwrap();
+
+        data.submissions.truncate(1);
+        data.submissions[0].problem_name = "A".into();
+        data.submissions[0].difficulty = None;
+        let mut new_ac = data.submissions[0].clone();
+        new_ac.submission_id = "new".into();
+        data.submissions.push(new_ac.clone());
+        new_ac.submission_id = "unknown".into();
+        new_ac.problem_id = "C".into();
+        new_ac.problem_key = "C".into();
+        new_ac.problem_name = "C".into();
+        data.submissions.push(new_ac);
+        data.replace_submissions = true;
+        apply_remote(&mut conn, &data).unwrap();
+
+        assert_eq!(count(&conn, "submissions", "atcoder", "alice"), 3);
+        let metadata = |account: &str, id: &str| -> (String, Option<String>) {
+            conn.query_row(
+                "SELECT problem_name,difficulty FROM submissions WHERE platform='atcoder' AND account=? AND submission_id=?",
+                params![account, id], |row| Ok((row.get(0)?, row.get(1)?)),
+            ).unwrap()
+        };
+        assert_eq!(metadata("alice", "shared-id"), ("Resolved title".into(), Some("1200".into())));
+        assert_eq!(metadata("alice", "new"), ("Resolved title".into(), Some("1200".into())));
+        assert_eq!(metadata("alice", "unknown"), ("C".into(), None));
+        assert_eq!(metadata("bob", "shared-id"), ("Other account title".into(), Some("2000".into())));
+        assert!(!conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM submissions WHERE platform='atcoder' AND account='alice' AND submission_id='obsolete')",
+            [], |row| row.get::<_, bool>(0)
+        ).unwrap());
+    }
+
+    #[test]
+    fn atcoder_overlap_retains_fields_independently_and_recovers_when_known() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        replace_accounts(&mut conn, "atcoder", &[entry("atcoder", "alice")]).unwrap();
+        let mut data = remote("atcoder", "alice");
+        data.submissions[0].problem_name = "Resolved title".into();
+        apply_remote(&mut conn, &data).unwrap();
+        data.submissions[0].problem_name = "A".into();
+        data.submissions[0].difficulty = Some("1600".into());
+        data.replace_submissions = false;
+        apply_remote(&mut conn, &data).unwrap();
+
+        let read = |db: &Connection| -> (String, Option<String>) {
+            db.query_row("SELECT problem_name,difficulty FROM submissions WHERE platform='atcoder' AND account='alice'",
+                [], |r| Ok((r.get(0)?,r.get(1)?))).unwrap()
+        };
+        assert_eq!(read(&conn), ("Resolved title".into(), Some("1600".into())));
+        data.submissions[0].problem_name = "New title".into();
+        data.submissions[0].difficulty = None;
+        apply_remote(&mut conn, &data).unwrap();
+        assert_eq!(read(&conn), ("New title".into(), Some("1600".into())));
+        data.submissions[0].problem_name = "A".into();
+        data.replace_submissions = true;
+        apply_remote(&mut conn, &data).unwrap();
+        assert_eq!(read(&conn), ("New title".into(), Some("1600".into())));
+    }
+
+    #[test]
     fn failed_rating_refresh_preserves_cache_but_empty_success_clears_it() {
         let mut conn = open(Path::new(":memory:")).unwrap();
         replace_accounts(&mut conn, "codeforces", &[entry("codeforces", "alice")]).unwrap();
