@@ -268,9 +268,32 @@ pub fn create_training_match(conn: &mut Connection, set_id: Option<i64>, title: 
     get_training_match(conn, id)
 }
 
+fn refresh_training_problem_rows(conn: &Connection, id: i64) -> Result<(), String> {
+    conn.execute("UPDATE training_match_problems SET solved=(EXISTS(SELECT 1 FROM training_solved_submissions s JOIN training_matches m ON m.id=training_match_problems.match_id WHERE s.platform=training_match_problems.platform AND s.problem_key=training_match_problems.problem_key AND s.epoch_second>=m.started_at AND (m.ended_at IS NULL OR s.epoch_second<=m.ended_at)) OR EXISTS(SELECT 1 FROM vp_submissions v JOIN training_matches m ON m.id=v.match_id WHERE v.match_id=training_match_problems.match_id AND v.platform=training_match_problems.platform AND v.problem_key=training_match_problems.problem_key AND v.verdict IN ('OK','AC') AND v.submitted_at>=m.started_at AND (m.ended_at IS NULL OR v.submitted_at<=m.ended_at))), solved_at=(SELECT MIN(epoch_second) FROM (SELECT s.epoch_second AS epoch_second FROM training_solved_submissions s JOIN training_matches m ON m.id=training_match_problems.match_id WHERE s.platform=training_match_problems.platform AND s.problem_key=training_match_problems.problem_key AND s.epoch_second>=m.started_at AND (m.ended_at IS NULL OR s.epoch_second<=m.ended_at) UNION ALL SELECT v.submitted_at FROM vp_submissions v JOIN training_matches m ON m.id=v.match_id WHERE v.match_id=training_match_problems.match_id AND v.platform=training_match_problems.platform AND v.problem_key=training_match_problems.problem_key AND v.verdict IN ('OK','AC') AND v.submitted_at>=m.started_at AND (m.ended_at IS NULL OR v.submitted_at<=m.ended_at))) WHERE match_id=? AND (SELECT status FROM training_matches WHERE id=?) IN ('running','paused','finished')", [id,id]).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// A running VP expires at its stored start + duration + completed pauses,
+/// even if the React timer was not mounted or the desktop app was closed.
+fn expire_training_match_at(conn: &Connection, id: i64, now: i64) -> Result<(), String> {
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let changed = tx.execute(
+        "UPDATE training_matches SET status='finished',ended_at=started_at+duration_minutes*60+total_paused_seconds
+         WHERE id=?1 AND status='running' AND started_at>0
+           AND started_at+duration_minutes*60+total_paused_seconds<=?2",
+        params![id,now],
+    ).map_err(|e| e.to_string())?;
+    if changed > 0 {
+        refresh_training_problem_rows(&tx, id)?;
+    }
+    tx.commit().map_err(|e| e.to_string())
+}
+
 pub fn refresh_training_match(conn: &Connection, id: i64) -> Result<TrainingMatch, String> {
-    conn.execute("UPDATE training_match_problems SET solved=(EXISTS(SELECT 1 FROM training_solved_submissions s JOIN training_matches m ON m.id=training_match_problems.match_id WHERE s.platform=training_match_problems.platform AND s.problem_key=training_match_problems.problem_key AND s.epoch_second>=m.started_at AND (m.ended_at IS NULL OR s.epoch_second<=m.ended_at)) OR EXISTS(SELECT 1 FROM vp_submissions v WHERE v.match_id=training_match_problems.match_id AND v.platform=training_match_problems.platform AND v.problem_key=training_match_problems.problem_key AND v.verdict IN ('OK','AC'))), solved_at=(SELECT MIN(epoch_second) FROM (SELECT s.epoch_second AS epoch_second FROM training_solved_submissions s JOIN training_matches m ON m.id=training_match_problems.match_id WHERE s.platform=training_match_problems.platform AND s.problem_key=training_match_problems.problem_key AND s.epoch_second>=m.started_at AND (m.ended_at IS NULL OR s.epoch_second<=m.ended_at) UNION ALL SELECT v.submitted_at FROM vp_submissions v WHERE v.match_id=training_match_problems.match_id AND v.platform=training_match_problems.platform AND v.problem_key=training_match_problems.problem_key AND v.verdict IN ('OK','AC'))) WHERE match_id=? AND (SELECT status FROM training_matches WHERE id=?) IN ('running','paused','finished')", [id,id]).map_err(|e| e.to_string())?;
-    get_training_match(conn, id)
+    let now = chrono::Utc::now().timestamp();
+    expire_training_match_at(conn, id, now)?;
+    refresh_training_problem_rows(conn, id)?;
+    get_training_match_at(conn, id, now)
 }
 
 pub fn refresh_running_training_matches(conn: &Connection) -> Result<(), String> {
@@ -315,12 +338,19 @@ pub fn training_ability_buckets(conn: &Connection) -> Result<Vec<KnowledgeBucket
 }
 
 pub fn finish_training_match(conn: &Connection, id: i64) -> Result<TrainingMatch, String> {
-    let existing=get_training_match(conn,id)?;
+    finish_training_match_at(conn, id, chrono::Utc::now().timestamp())
+}
+
+fn finish_training_match_at(conn: &Connection, id: i64, now: i64) -> Result<TrainingMatch, String> {
+    let existing = get_training_match_at(conn, id, now)?;
     if existing.status=="waiting" {return Err("尚未开始的比赛不能结束".into());}
     if existing.status=="finished" {return Ok(existing);}
-    refresh_training_match(conn, id)?;
-    conn.execute("UPDATE training_matches SET status='finished',ended_at=COALESCE(ended_at,?),total_paused_seconds=total_paused_seconds+CASE WHEN paused_at IS NOT NULL THEN MAX(0,?-paused_at) ELSE 0 END,paused_at=NULL WHERE id=?", params![chrono::Utc::now().timestamp(),chrono::Utc::now().timestamp(),id]).map_err(|e| e.to_string())?;
-    get_training_match(conn, id)
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    tx.execute("UPDATE training_matches SET status='finished',ended_at=COALESCE(ended_at,?),total_paused_seconds=total_paused_seconds+CASE WHEN paused_at IS NOT NULL THEN MAX(0,?-paused_at) ELSE 0 END,paused_at=NULL WHERE id=?", params![now,now,id]).map_err(|e| e.to_string())?;
+    // Commit the cutoff before calculating which submissions belong to this VP.
+    refresh_training_problem_rows(&tx, id)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    get_training_match_at(conn, id, now)
 }
 
 pub fn delete_training_match(conn: &Connection, id: i64) -> Result<(), String> {
@@ -332,10 +362,17 @@ pub fn delete_training_match(conn: &Connection, id: i64) -> Result<(), String> {
 pub fn list_training_matches(conn: &Connection) -> Result<Vec<TrainingMatch>, String> {
     let mut stmt = conn.prepare("SELECT id FROM training_matches ORDER BY started_at DESC,id DESC").map_err(|e| e.to_string())?;
     let ids = stmt.query_map([], |row| row.get::<_,i64>(0)).map_err(|e| e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e| e.to_string())?;
-    ids.into_iter().map(|id| get_training_match(conn,id)).collect()
+    drop(stmt);
+    let now = chrono::Utc::now().timestamp();
+    ids.into_iter().map(|id| get_training_match_at(conn,id,now)).collect()
 }
 
 pub fn get_training_match(conn: &Connection, id: i64) -> Result<TrainingMatch, String> {
+    get_training_match_at(conn, id, chrono::Utc::now().timestamp())
+}
+
+fn get_training_match_at(conn: &Connection, id: i64, now: i64) -> Result<TrainingMatch, String> {
+    expire_training_match_at(conn, id, now)?;
     let mut item = conn.query_row("SELECT id,problem_set_id,title,mode,status,tag_visibility,target_solve_rate_min,target_solve_rate_max,duration_minutes,started_at,ended_at,created_at,contest_id,scheduled_start_at,paused_at,total_paused_seconds,general_note,countdown_seconds FROM training_matches WHERE id=?", [id], |row| Ok(TrainingMatch { id:row.get(0)?,problem_set_id:row.get(1)?,title:row.get(2)?,mode:row.get(3)?,status:row.get(4)?,tag_visibility:row.get(5)?,target_solve_rate_min:row.get(6)?,target_solve_rate_max:row.get(7)?,duration_minutes:row.get(8)?,started_at:row.get(9)?,ended_at:row.get(10)?,created_at:row.get(11)?,contest_id:row.get(12)?,scheduled_start_at:row.get(13)?,paused_at:row.get(14)?,total_paused_seconds:row.get(15)?,general_note:row.get(16)?,countdown_seconds:row.get(17)?,problems:Vec::new() })).optional().map_err(|e| e.to_string())?.ok_or_else(|| "训练赛不存在".to_string())?;
     let mut stmt=conn.prepare("SELECT p.position,p.role,p.note,p.solved,p.solved_at,c.platform,c.problem_key,c.problem_id,c.name,c.url,c.difficulty,c.tags,c.training_suitability,c.observation_dependency,c.implementation_load,c.knowledge_dependency,c.interactive,c.output_only,p.solution_note FROM training_match_problems p JOIN canonical_problems c ON c.platform=p.platform AND c.problem_key=p.problem_key WHERE p.match_id=? ORDER BY p.position").map_err(|e|e.to_string())?;
     item.problems=stmt.query_map([id],|row|Ok(TrainingMatchProblem{position:row.get(0)?,role:row.get(1)?,note:row.get(2)?,solved:row.get::<_,i64>(3)?!=0,solved_at:row.get(4)?,problem:row_problem(row,5)?,solution_note:row.get(18)?})).map_err(|e|e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?;
@@ -410,14 +447,22 @@ pub fn schedule_vp(conn:&Connection,id:i64,countdown_seconds:i64)->Result<Traini
 }
 
 pub fn pause_vp(conn:&Connection,id:i64)->Result<TrainingMatch,String>{
-    if conn.execute("UPDATE training_matches SET status='paused',paused_at=? WHERE id=? AND status='running'",params![chrono::Utc::now().timestamp(),id]).map_err(|e|e.to_string())? == 0 {return Err("只有进行中的 VP 可以暂停".into());}
-    get_training_match(conn,id)
+    pause_vp_at(conn, id, chrono::Utc::now().timestamp())
+}
+
+fn pause_vp_at(conn:&Connection,id:i64,now:i64)->Result<TrainingMatch,String>{
+    expire_training_match_at(conn, id, now)?;
+    if conn.execute("UPDATE training_matches SET status='paused',paused_at=? WHERE id=? AND status='running'",params![now,id]).map_err(|e|e.to_string())? == 0 {return Err("只有进行中的 VP 可以暂停".into());}
+    get_training_match_at(conn,id,now)
 }
 
 pub fn resume_vp(conn:&Connection,id:i64)->Result<TrainingMatch,String>{
-    let now=chrono::Utc::now().timestamp();
+    resume_vp_at(conn, id, chrono::Utc::now().timestamp())
+}
+
+fn resume_vp_at(conn:&Connection,id:i64,now:i64)->Result<TrainingMatch,String>{
     if conn.execute("UPDATE training_matches SET status='running',total_paused_seconds=total_paused_seconds+MAX(0,?-paused_at),paused_at=NULL WHERE id=? AND status='paused'",params![now,id]).map_err(|e|e.to_string())? == 0 {return Err("只有暂停中的 VP 可以继续".into());}
-    get_training_match(conn,id)
+    get_training_match_at(conn,id,now)
 }
 
 pub fn save_vp_note(conn:&Connection,id:i64,position:Option<i64>,note:&str)->Result<TrainingMatch,String>{
@@ -434,7 +479,10 @@ pub fn save_vp_submissions(conn:&mut Connection,id:i64,items:&[VpSubmission])->R
 }
 
 pub fn list_vp_submissions(conn:&Connection,id:i64)->Result<Vec<VpSubmission>,String>{
-    let mut stmt=conn.prepare("SELECT platform,problem_key,submitted_at,verdict,source_url FROM vp_submissions WHERE match_id=? ORDER BY submitted_at").map_err(|e|e.to_string())?;
+    expire_training_match_at(conn, id, chrono::Utc::now().timestamp())?;
+    let mut stmt=conn.prepare("SELECT v.platform,v.problem_key,v.submitted_at,v.verdict,v.source_url FROM vp_submissions v
+        JOIN training_matches m ON m.id=v.match_id WHERE v.match_id=? AND v.submitted_at>=m.started_at
+        AND (m.ended_at IS NULL OR v.submitted_at<=m.ended_at) ORDER BY v.submitted_at").map_err(|e|e.to_string())?;
     let submissions=stmt.query_map([id],|row|Ok(VpSubmission{platform:row.get(0)?,problem_key:row.get(1)?,submitted_at:row.get(2)?,verdict:row.get(3)?,source_url:row.get(4)?})).map_err(|e|e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?;
     Ok(submissions)
 }
@@ -564,5 +612,78 @@ mod nowcoder_identity_tests {
         let updated = refresh_training_match(&conn, training.id).unwrap();
         assert!(updated.problems[0].solved);
         assert_eq!(updated.problems[0].solved_at, Some(100));
+    }
+}
+
+#[cfg(test)]
+mod vp_deadline_tests {
+    use super::*;
+
+    fn fixture() -> (Connection, i64) {
+        let conn = crate::db::open(std::path::Path::new(":memory:")).unwrap();
+        conn.execute("INSERT INTO training_matches(title,mode,status,target_solve_rate_min,target_solve_rate_max,duration_minutes,started_at,created_at) VALUES('Synthetic VP','balanced','running',0.5,0.7,15,1000,1000)", []).unwrap();
+        let id = conn.last_insert_rowid();
+        conn.execute("INSERT INTO canonical_problems(platform,problem_key,updated_at) VALUES('codeforces','1:A',1000)", []).unwrap();
+        conn.execute("INSERT INTO training_match_problems(match_id,position,platform,problem_key,role) VALUES(?,0,'codeforces','1:A','Core')", [id]).unwrap();
+        (conn, id)
+    }
+
+    fn local_ac(conn: &Connection, epoch: i64) {
+        conn.execute("INSERT INTO submissions(platform,submission_id,problem_key,epoch_second) VALUES('codeforces',?,'1:A',?)", params![format!("s-{epoch}"), epoch]).unwrap();
+    }
+
+    #[test]
+    fn vp_expires_on_read_without_frontend_timer_and_excludes_late_submissions() {
+        let (conn, id) = fixture();
+        local_ac(&conn, 2100);
+        conn.execute("INSERT INTO vp_submissions(match_id,platform,problem_key,submitted_at,verdict,source_url) VALUES(?,'codeforces','1:A',2100,'OK','synthetic')", [id]).unwrap();
+        assert_eq!(get_training_match_at(&conn,id,1899).unwrap().status, "running");
+        let item = get_training_match_at(&conn,id,2200).unwrap();
+        assert_eq!(item.status, "finished");
+        assert_eq!(item.ended_at, Some(1900));
+        assert!(!item.problems[0].solved);
+        assert!(list_vp_submissions(&conn,id).unwrap().is_empty());
+        // Late-discovered but in-time submission still counts.
+        local_ac(&conn, 1900);
+        let after = refresh_training_match(&conn,id).unwrap();
+        assert_eq!(after.problems[0].solved_at, Some(1900));
+        // Personal submissions remain intact.
+        let count: i64 = conn.query_row("SELECT COUNT(*) FROM submissions", [], |row| row.get(0)).unwrap();
+        assert_eq!(count,2);
+    }
+
+    #[test]
+    fn vp_early_finish_uses_manual_cutoff_before_refreshing() {
+        let (conn,id) = fixture();
+        local_ac(&conn, 1201);
+        let item = finish_training_match_at(&conn,id,1200).unwrap();
+        assert_eq!(item.ended_at, Some(1200));
+        assert!(!item.problems[0].solved);
+        assert_eq!(finish_training_match_at(&conn,id,2500).unwrap().ended_at, Some(1200));
+    }
+
+    #[test]
+    fn vp_pause_resume_extends_deadline_and_expired_match_cannot_pause() {
+        let (conn,id) = fixture();
+        assert_eq!(pause_vp_at(&conn,id,1500).unwrap().status, "paused");
+        assert_eq!(get_training_match_at(&conn,id,3000).unwrap().status, "paused");
+        let resumed=resume_vp_at(&conn,id,3000).unwrap();
+        assert_eq!(resumed.total_paused_seconds,1500);
+        assert_eq!(get_training_match_at(&conn,id,3399).unwrap().status, "running");
+        assert!(pause_vp_at(&conn,id,3400).is_err());
+        assert_eq!(get_training_match_at(&conn,id,3500).unwrap().ended_at,Some(3400));
+    }
+
+    #[test]
+    fn vp_waiting_is_not_expired_and_manual_finish_while_paused_keeps_elapsed_pause() {
+        let (conn,id) = fixture();
+        conn.execute("UPDATE training_matches SET status='waiting',started_at=0 WHERE id=?", [id]).unwrap();
+        assert_eq!(get_training_match_at(&conn,id,3000).unwrap().status,"waiting");
+        assert!(finish_training_match_at(&conn,id,3000).is_err());
+        conn.execute("UPDATE training_matches SET status='running',started_at=1000 WHERE id=?", [id]).unwrap();
+        pause_vp_at(&conn,id,1500).unwrap();
+        let item=finish_training_match_at(&conn,id,3000).unwrap();
+        assert_eq!(item.ended_at,Some(3000));
+        assert_eq!(item.total_paused_seconds,1500);
     }
 }
