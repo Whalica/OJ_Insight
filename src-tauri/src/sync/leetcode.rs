@@ -96,9 +96,8 @@ pub async fn fetch(
     if site.kind == SiteKind::China {
         let empty = Value::Null;
         let (solved_count, difficulty) = profile_stats(client, user, &site, &empty, cookie).await?;
-        let (aggregates, submissions, calendar_note) =
+        let (aggregates, submissions, calendar_note, calendar_complete) =
             load_cn_activity(client, user, &site, cookie).await;
-        let has_aggregates = !aggregates.is_empty();
         return Ok(RemoteData {
             platform: "leetcode".into(),
             account: format!("cn:{user}"),
@@ -117,7 +116,7 @@ pub async fn fetch(
             ],
             cursor_epoch: now_epoch(),
             replace_submissions: false,
-            replace_aggregates: has_aggregates,
+            replace_aggregates: calendar_complete,
         });
     }
 
@@ -552,12 +551,83 @@ async fn calendar_request(
     post_json(client, site.endpoint, headers(site, cookie), body).await
 }
 
+// A successful but empty calendar is different from one whose requested
+// years or rows could not be obtained.
+struct CnCalendar {
+    years: BTreeSet<i32>,
+    year_list_complete: bool,
+    failed_years: Vec<i32>,
+    rows: BTreeMap<String, i64>,
+}
+
+impl CnCalendar {
+    fn from_first(payload: &Value, current: i32) -> Self {
+        let mut years = BTreeSet::from([current]);
+        let mut year_list_complete = true;
+        match payload
+            .pointer("/data/userProfileCalendar/activeYears")
+            .and_then(Value::as_array)
+        {
+            Some(items) => {
+                for item in items {
+                    if let Some(year) = item.as_i64().and_then(|value| i32::try_from(value).ok()) {
+                        years.insert(year);
+                    } else {
+                        year_list_complete = false;
+                    }
+                }
+            }
+            None => year_list_complete = false,
+        }
+        Self {
+            years,
+            year_list_complete,
+            failed_years: Vec::new(),
+            rows: BTreeMap::new(),
+        }
+    }
+
+    fn add_year(&mut self, year: i32, payload: Option<&Value>) {
+        let parsed = payload
+            .and_then(|value| value.pointer("/data/userProfileCalendar/submissionCalendar"))
+            .and_then(Value::as_str)
+            .and_then(|serialized| serde_json::from_str::<BTreeMap<String, i64>>(serialized).ok());
+        match parsed {
+            Some(rows) if rows.iter().all(|(epoch, count)| {
+                *count >= 0 &&
+                    epoch.parse::<i64>().ok().and_then(|ts| DateTime::from_timestamp(ts, 0)).is_some()
+            }) => self.rows.extend(rows.into_iter().filter(|(_, count)| *count > 0)),
+            _ => self.failed_years.push(year),
+        }
+    }
+
+    fn complete(&self) -> bool {
+        self.year_list_complete && self.failed_years.is_empty()
+    }
+
+    fn warning(&self) -> String {
+        let mut details = Vec::new();
+        if !self.year_list_complete {
+            details.push("活动年份列表不完整".to_string());
+        }
+        if !self.failed_years.is_empty() {
+            let years = self.failed_years.iter().map(i32::to_string).collect::<Vec<_>>().join("、");
+            details.push(format!("{years} 年日历未能完整获取"));
+        }
+        if details.is_empty() {
+            String::new()
+        } else {
+            format!("警告：{}，保留未更新的历史活动缓存；", details.join("；"))
+        }
+    }
+}
+
 async fn load_cn_activity(
     client: &Client,
     user: &str,
     site: &LeetCodeSite,
     cookie: &str,
-) -> (Vec<AggregateDay>, Vec<Submission>, String) {
+) -> (Vec<AggregateDay>, Vec<Submission>, String, bool) {
     let current = chrono::Utc::now().year();
     let body = json!({
         "operationName": "userProfileCalendar",
@@ -571,7 +641,7 @@ async fn load_cn_activity(
                 Vec::new(),
                 Vec::new(),
                 format!(
-                    "活动日历接口暂不可用（{}）；已有活动砖缓存会保留。{}",
+                    "警告：活动日历接口暂不可用（{}）；已有活动砖缓存会保留。{}",
                     error.message,
                     if cookie.is_empty() {
                         "可在账号设置中填写对应站点 Cookie 后重试。"
@@ -579,23 +649,12 @@ async fn load_cn_activity(
                         "已携带 Cookie 请求。"
                     }
                 ),
+                false,
             )
         }
     };
-    let mut years = BTreeSet::new();
-    if let Some(items) = first
-        .pointer("/data/userProfileCalendar/activeYears")
-        .and_then(Value::as_array)
-    {
-        for item in items {
-            if let Some(year) = item.as_i64() {
-                years.insert(year as i32);
-            }
-        }
-    }
-    years.insert(current);
-    let mut calendar = BTreeMap::new();
-    for year in years {
+    let mut calendar = CnCalendar::from_first(&first, current);
+    for year in calendar.years.clone() {
         let payload = if year == current {
             first.clone()
         } else {
@@ -606,20 +665,18 @@ async fn load_cn_activity(
             });
             match post_cn_activity(client, site, cookie, body).await {
                 Ok(value) => value,
-                Err(_) => continue,
+                Err(_) => {
+                    calendar.add_year(year, None);
+                    continue;
+                }
             }
         };
-        if let Some(serialized) = payload
-            .pointer("/data/userProfileCalendar/submissionCalendar")
-            .and_then(Value::as_str)
-        {
-            if let Ok(rows) = serde_json::from_str::<BTreeMap<String, i64>>(serialized) {
-                calendar.extend(rows.into_iter().filter(|(_, count)| *count > 0));
-            }
-        }
+        calendar.add_year(year, Some(&payload));
         polite_sleep(120).await;
     }
-    let aggregates = calendar
+    let calendar_complete = calendar.complete();
+    let warning = calendar.warning();
+    let aggregates = calendar.rows
         .into_iter()
         .filter_map(|(epoch, count)| {
             epoch.parse::<i64>().ok().map(|ts| AggregateDay {
@@ -695,11 +752,11 @@ async fn load_cn_activity(
         .unwrap_or_default();
     enrich_question_tags(client, site, cookie, &mut submissions).await;
     let note = format!(
-        "活动日历 {} 天，最近 AC {} 条；日期来自官方日历 epoch，并按所选时区显示。",
+        "{warning}活动日历 {} 天，最近 AC {} 条；日期来自官方日历 epoch，并按所选时区显示。",
         aggregates.len(),
         submissions.len()
     );
-    (aggregates, submissions, note)
+    (aggregates, submissions, note, calendar_complete)
 }
 
 async fn post_cn_activity(
@@ -785,4 +842,63 @@ async fn profile_stats(
         solved = Some(sum);
     }
     Ok((solved, difficulty))
+}
+
+#[cfg(test)]
+mod cn_calendar_tests {
+    use super::*;
+
+    fn response(years: Value, calendar: Value) -> Value {
+        json!({"data":{"userProfileCalendar":{
+            "activeYears": years,
+            "submissionCalendar": calendar
+        }}})
+    }
+
+    #[test]
+    fn incomplete_history_keeps_valid_days_without_authorizing_replacement() {
+        let current = response(json!([2025, 2026]), json!("{\"1767225600\":5}"));
+        let mut batch = CnCalendar::from_first(&current, 2026);
+        batch.add_year(2025, None);
+        batch.add_year(2026, Some(&current));
+        assert_eq!(batch.rows.get("1767225600"), Some(&5));
+        assert!(!batch.complete());
+        assert!(batch.warning().contains("2025"));
+    }
+
+    #[test]
+    fn malformed_calendar_and_year_list_are_not_empty_successes() {
+        for bad in [Value::Null, json!("bad"), json!("{\"bad\":5}"), json!("{\"1767225600\":-1}")] {
+            let current = response(json!([2026]), bad);
+            let mut batch = CnCalendar::from_first(&current, 2026);
+            batch.add_year(2026, Some(&current));
+            assert!(!batch.complete());
+        }
+        let missing_years = response(Value::Null, json!("{}"));
+        let mut batch = CnCalendar::from_first(&missing_years, 2026);
+        batch.add_year(2026, Some(&missing_years));
+        assert!(!batch.complete());
+    }
+
+    #[test]
+    fn complete_empty_history_authorizes_replacement() {
+        let current = response(json!([]), json!("{}"));
+        let mut batch = CnCalendar::from_first(&current, 2026);
+        assert_eq!(batch.years, BTreeSet::from([2026]));
+        batch.add_year(2026, Some(&current));
+        assert!(batch.complete());
+        assert!(batch.rows.is_empty());
+        assert!(batch.warning().is_empty());
+    }
+
+    #[test]
+    fn complete_history_collects_all_years() {
+        let current = response(json!([2025, 2026]), json!("{\"1767225600\":5}"));
+        let prior = response(json!([2025, 2026]), json!("{\"1746057600\":8}"));
+        let mut batch = CnCalendar::from_first(&current, 2026);
+        batch.add_year(2025, Some(&prior));
+        batch.add_year(2026, Some(&current));
+        assert!(batch.complete());
+        assert_eq!(batch.rows.len(), 2);
+    }
 }
