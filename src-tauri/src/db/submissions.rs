@@ -86,9 +86,17 @@ pub fn apply_remote(conn: &mut Connection, remote: &RemoteData) -> Result<(i64, 
         )
         .map_err(|e| e.to_string())?;
     }
+    let skip_daily_placeholders = reconcile_nowcoder_daily_placeholders(&tx, remote)?;
     let mut submission_inserted = 0_i64;
     let mut submission_updated = 0_i64;
-    for s in &remote.submissions {
+    for s in remote.submissions.iter().filter(|s| {
+        !skip_daily_placeholders.get(&s.submission_id).is_some_and(|problems| problems.contains(&s.problem_id))
+            || !s.source_day.as_deref().is_some_and(|day| {
+                s.source == "daily" && nowcoder_daily_placeholder(
+                    &s.account, day, &s.submission_id, &s.problem_key, &s.problem_id
+                )
+            })
+    }) {
         let exists: bool = tx
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM submissions WHERE platform=? AND account=? AND submission_id=?)",
@@ -408,4 +416,86 @@ pub fn clear_all(conn: &mut Connection) -> Result<(), String> {
         clear_platform_tx(&tx, p)?;
     }
     tx.commit().map_err(|e| e.to_string())
+}
+
+fn nowcoder_daily_placeholder(account: &str, day: &str, submission_id: &str, problem_key: &str, problem_id: &str) -> bool {
+    NaiveDate::parse_from_str(day, "%Y-%m-%d").is_ok() && !problem_id.is_empty()
+        && submission_id == format!("tracker-{account}-{day}")
+        && problem_key == format!("tracker:{problem_id}")
+}
+
+fn nowcoder_daily_identity(aliases: &HashMap<String, String>, day: &str, problem_id: &str) -> (String, String) {
+    // Only the existing verified alias table can broaden exact-ID matching;
+    // never infer identity from a title, a shared date, or an arbitrary URL.
+    (day.to_string(), aliases.get(problem_id).map(String::as_str).unwrap_or(problem_id).to_string())
+}
+
+fn reconcile_nowcoder_daily_placeholders(tx: &Transaction<'_>, remote: &RemoteData) -> Result<HashMap<String, HashSet<String>>, String> {
+    let mut skip = HashMap::<String, HashSet<String>>::new();
+    if remote.platform != "nowcoder" {
+        return Ok(skip);
+    }
+
+    let mut stmt = tx.prepare("SELECT alias_key,problem_id FROM nowcoder_problem_aliases")
+        .map_err(|e| e.to_string())?;
+    let aliases = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<HashMap<_, _>, _>>().map_err(|e| e.to_string())?;
+    drop(stmt);
+
+    let mut stmt = tx.prepare(
+        "SELECT source_day,submission_id,problem_key,problem_id FROM submissions WHERE platform='nowcoder' AND account=? AND source='daily' AND source_day IS NOT NULL AND source_day<>'' AND problem_id<>''"
+    ).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(params![remote.account], |row| Ok((
+        row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?
+    ))).map_err(|e| e.to_string())?;
+    let incoming_ids = remote.submissions.iter()
+        .map(|s| s.submission_id.as_str()).collect::<HashSet<_>>();
+    let mut real = HashSet::new();
+    let mut existing_placeholders = Vec::new();
+    for row in rows {
+        let (day, id, key, problem) = row.map_err(|e| e.to_string())?;
+        if NaiveDate::parse_from_str(&day, "%Y-%m-%d").is_err() {
+            continue;
+        }
+        let identity = nowcoder_daily_identity(&aliases, &day, &problem);
+        if nowcoder_daily_placeholder(&remote.account, &day, &id, &key, &problem) {
+            existing_placeholders.push((id, identity));
+        } else if !incoming_ids.contains(id.as_str()) {
+            // This cached row would not survive the pending UPSERT if the
+            // current provider reclassified it or changed its identity.
+            real.insert(identity);
+        }
+    }
+    drop(stmt);
+
+    // Include real ACs in this batch before checking placeholders, making
+    // reconciliation independent of remote row order.
+    for s in &remote.submissions {
+        let Some(day) = s.source_day.as_deref() else { continue; };
+        if s.source != "daily" || NaiveDate::parse_from_str(day, "%Y-%m-%d").is_err() || s.problem_id.is_empty() {
+            continue;
+        }
+        if !nowcoder_daily_placeholder(&s.account, day, &s.submission_id, &s.problem_key, &s.problem_id) {
+            real.insert(nowcoder_daily_identity(&aliases, day, &s.problem_id));
+        }
+    }
+
+    for (id, identity) in existing_placeholders {
+        if real.contains(&identity) {
+            tx.execute("DELETE FROM submissions WHERE platform='nowcoder' AND account=? AND submission_id=?", params![remote.account, id])
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    for s in &remote.submissions {
+        if let Some(day) = s.source_day.as_deref() {
+            if s.source == "daily"
+                && nowcoder_daily_placeholder(&s.account, day, &s.submission_id, &s.problem_key, &s.problem_id)
+                && real.contains(&nowcoder_daily_identity(&aliases, day, &s.problem_id))
+            {
+                skip.entry(s.submission_id.clone()).or_default().insert(s.problem_id.clone());
+            }
+        }
+    }
+    Ok(skip)
 }

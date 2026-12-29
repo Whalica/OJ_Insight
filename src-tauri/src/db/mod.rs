@@ -502,6 +502,78 @@ mod tests {
         assert_eq!(count(&conn, "difficulty_stats_accounts", "luogu", "alice"), 0);
     }
 
+    fn nowcoder_daily_fixture(account: &str, id: &str, problem: &str, day: &str, placeholder: bool) -> Submission {
+        let mut s = remote("nowcoder", account).submissions.remove(0);
+        s.source = "daily".into();
+        s.source_day = Some(day.into());
+        s.problem_id = problem.into();
+        s.problem_key = if placeholder { format!("tracker:{problem}") } else { problem.into() };
+        s.submission_id = if placeholder { format!("tracker-{account}-{day}") } else { id.into() };
+        s.language = if placeholder { "Tracker 来源日期".into() } else { "C++".into() };
+        s
+    }
+
+    #[test]
+    fn nowcoder_old_daily_ac_does_not_gain_duplicate_placeholder_on_incremental_refresh() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        replace_accounts(&mut conn, "nowcoder", &[entry("nowcoder", "alice"), entry("nowcoder", "bob")]).unwrap();
+        let mut data = remote("nowcoder", "alice");
+        data.aggregates.clear();
+        data.replace_submissions = true;
+        data.submissions = vec![nowcoder_daily_fixture("alice", "real", "666", "2026-01-01", false)];
+        apply_remote(&mut conn, &data).unwrap();
+        data.replace_submissions = false;
+        data.submissions = vec![nowcoder_daily_fixture("alice", "", "666", "2026-01-01", true)];
+        assert_eq!(apply_remote(&mut conn, &data).unwrap(), (0, 0));
+        assert_eq!(count(&conn, "submissions", "nowcoder", "alice"), 1);
+
+        let mut other = remote("nowcoder", "bob");
+        other.submissions = vec![nowcoder_daily_fixture("bob", "", "666", "2026-01-01", true)];
+        apply_remote(&mut conn, &other).unwrap();
+        assert_eq!(count(&conn, "submissions", "nowcoder", "bob"), 1);
+
+        // If the next provider response reclassifies the old daily AC as an
+        // ordinary AC, the stale pre-UPSERT daily identity is not sufficient.
+        let mut ordinary = nowcoder_daily_fixture("alice", "real", "666", "2026-01-01", false);
+        ordinary.source = "oj".into();
+        ordinary.source_day = None;
+        data.submissions = vec![ordinary, nowcoder_daily_fixture("alice", "", "666", "2026-01-01", true)];
+        apply_remote(&mut conn, &data).unwrap();
+        assert_eq!(count(&conn, "submissions", "nowcoder", "alice"), 2);
+    }
+
+    #[test]
+    fn nowcoder_daily_real_ac_replaces_only_confirmed_placeholders_and_keeps_real_repeats() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        replace_accounts(&mut conn, "nowcoder", &[entry("nowcoder", "alice"), entry("nowcoder", "bob")]).unwrap();
+        save_nowcoder_problem_aliases(&conn, "666", &["123/A".into()]).unwrap();
+        let mut data = remote("nowcoder", "alice");
+        data.aggregates.clear();
+        data.replace_submissions = false;
+        data.submissions = vec![
+            nowcoder_daily_fixture("alice", "", "666", "2026-01-01", true),
+            nowcoder_daily_fixture("alice", "", "666", "2026-01-02", true),
+            nowcoder_daily_fixture("alice", "", "777", "2026-01-03", true),
+        ];
+        apply_remote(&mut conn, &data).unwrap();
+        let mut other = remote("nowcoder", "bob");
+        other.submissions = vec![nowcoder_daily_fixture("bob", "", "666", "2026-01-01", true)];
+        apply_remote(&mut conn, &other).unwrap();
+
+        data.submissions = vec![
+            nowcoder_daily_fixture("alice", "", "666", "2026-01-01", true),
+            nowcoder_daily_fixture("alice", "real-1", "123/A", "2026-01-01", false),
+            nowcoder_daily_fixture("alice", "real-2", "123/A", "2026-01-01", false),
+            nowcoder_daily_fixture("alice", "unmatched", "888", "2026-01-03", false),
+        ];
+        assert_eq!(apply_remote(&mut conn, &data).unwrap(), (3, 0));
+        let mut stmt = conn.prepare("SELECT submission_id FROM submissions WHERE platform='nowcoder' AND account='alice' ORDER BY submission_id").unwrap();
+        let ids = stmt.query_map([], |row| row.get::<_, String>(0)).unwrap()
+            .collect::<Result<Vec<_>, _>>().unwrap();
+        assert_eq!(ids, vec!["real-1", "real-2", "tracker-alice-2026-01-02", "tracker-alice-2026-01-03", "unmatched"]);
+        assert_eq!(count(&conn, "submissions", "nowcoder", "bob"), 1);
+    }
+
     #[test]
     fn unchanged_incremental_overlap_is_not_reported_as_new_or_updated() {
         let mut conn = open(Path::new(":memory:")).unwrap();
